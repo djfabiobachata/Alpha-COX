@@ -1,4 +1,4 @@
-# Crea l'installer .exe (Inno Setup) e lo .zip per Windows.
+# Builds the .exe installer (Inno Setup) and the .zip for Windows.
 param(
     [Parameter(Mandatory = $true)][string]$Art,
     [Parameter(Mandatory = $true)][string]$Version,
@@ -10,17 +10,17 @@ New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $ArtFull = (Resolve-Path $Art).Path
 $OutFull = (Resolve-Path $Out).Path
 
-# Inno Setup: preinstallato sui runner GitHub, altrimenti via Chocolatey
+# Inno Setup: preinstalled on GitHub runners, otherwise install via Chocolatey
 $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 if (-not (Test-Path $iscc)) {
     choco install innosetup -y --no-progress | Out-Host
 }
-if (-not (Test-Path $iscc)) { throw "ISCC.exe non trovato" }
+if (-not (Test-Path $iscc)) { throw "ISCC.exe not found" }
 
 & $iscc "/DMyAppVersion=$Version" "/DArtDir=$ArtFull" "/DOutDir=$OutFull" "installer\windows\AlphaCOX.iss"
-if ($LASTEXITCODE -ne 0) { throw "Inno Setup ha restituito $LASTEXITCODE" }
+if ($LASTEXITCODE -ne 0) { throw "Inno Setup returned $LASTEXITCODE" }
 
-# Archivio zip per l'installazione manuale
+# Zip archive for manual installation
 $zipDir = Join-Path $env:RUNNER_TEMP "Alpha-COX-$Version-Windows"
 New-Item -ItemType Directory -Force -Path $zipDir | Out-Null
 Copy-Item -Recurse -Force (Join-Path $ArtFull "VST3\Alpha COX.vst3") $zipDir

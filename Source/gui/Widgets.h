@@ -8,11 +8,11 @@ namespace alphacox
 {
 
 //==============================================================================
-/** Display LED/7-segmenti con testo ambra. */
+/** LED / 7-segment style readout with amber text. */
 void drawLedReadout (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& text, juce::Colour colour, float fontHeight);
 
 //==============================================================================
-/** Manopola con etichetta sopra e lettura LED sotto, collegata a un parametro. */
+/** Knob with a label above and an LED readout below, attached to a parameter. */
 class Knob final : public juce::Component
 {
 public:
@@ -36,7 +36,7 @@ private:
 };
 
 //==============================================================================
-/** Gruppo di pulsanti a scelta esclusiva collegato a un AudioParameterChoice. */
+/** Group of mutually exclusive buttons attached to an AudioParameterChoice. */
 class ChoiceButtons final : public juce::Component
 {
 public:
@@ -57,7 +57,7 @@ private:
 };
 
 //==============================================================================
-/** Pulsante on/off collegato a un parametro bool. */
+/** On/off button attached to a boolean parameter. */
 class ToggleParam final : public juce::TextButton
 {
 public:
@@ -69,7 +69,7 @@ private:
 };
 
 //==============================================================================
-/** Display principale: cronologia livelli in/out + riduzione di guadagno, soglia trascinabile. */
+/** Main display: in/out level history + gain reduction, draggable threshold. */
 class HistoryDisplay final : public juce::Component,
                              public juce::SettableTooltipClient
 {
@@ -108,7 +108,7 @@ private:
 };
 
 //==============================================================================
-/** Curva di trasferimento (ingresso -> uscita). */
+/** Transfer curve (input -> output). */
 class TransferDisplay final : public juce::Component
 {
 public:
@@ -122,7 +122,7 @@ private:
 };
 
 //==============================================================================
-/** Strumento analogico a lancetta per la riduzione di guadagno (retroilluminato giallo). */
+/** Analogue needle meter for gain reduction (yellow backlit). */
 class GainReductionMeter final : public juce::Component
 {
 public:
@@ -136,7 +136,7 @@ private:
 };
 
 //==============================================================================
-/** Barre LED verticali: IN L/R - GR - OUT L/R. */
+/** Vertical LED bars: IN L/R - GR - OUT L/R. */
 class LevelMeters final : public juce::Component
 {
 public:
@@ -151,7 +151,7 @@ private:
 };
 
 //==============================================================================
-/** Terminale di stato in stile "monitor ambra". */
+/** Status terminal in "amber monitor" style. */
 class StatusTerminal final : public juce::Component
 {
 public:
@@ -165,7 +165,7 @@ private:
 };
 
 //==============================================================================
-/** Risposta in frequenza dei filtri del sidechain. */
+/** Frequency response of the sidechain filters. */
 class SidechainCurve final : public juce::Component
 {
 public:
@@ -179,7 +179,7 @@ private:
 };
 
 //==============================================================================
-/** Griglia di ventilazione decorativa. */
+/** Decorative vent grille. */
 class VentGrille final : public juce::Component
 {
 public:

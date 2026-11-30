@@ -1,8 +1,8 @@
 name: Build & Release
 
-# - Ogni push su main compila e valida il plugin su macOS, Windows e Linux.
-# - Se la versione nel file VERSION non ha ancora un tag, viene creata
-#   automaticamente la release "vX.Y.Z" con installer Mac (.pkg) e Windows (.exe).
+# - Every push to main builds and validates the plugin on macOS, Windows and Linux.
+# - If the version in the VERSION file has no tag yet, the "vX.Y.Z" release is
+#   created automatically with the Mac (.pkg) and Windows (.exe) installers.
 on:
   push:
     branches: [main]
@@ -27,7 +27,7 @@ jobs:
       matrix:
         include:
           - name: macOS
-            os: macos-15-intel   # i runner Apple Silicon hanno spesso code lunghe; la build resta universal
+            os: macos-15-intel   # Apple Silicon runners often have long queues; the build is still universal
           - name: Windows
             os: windows-2022
           - name: Linux
@@ -150,7 +150,7 @@ jobs:
             echo "release=true" >> "$GITHUB_OUTPUT"
           else
             echo "release=false" >> "$GITHUB_OUTPUT"
-            echo "La release v$VERSION esiste gia': aggiorna il file VERSION per pubblicarne una nuova."
+            echo "Release v$VERSION already exists: bump the VERSION file to publish a new one."
           fi
 
       - name: Download packages

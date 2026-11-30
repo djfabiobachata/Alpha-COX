@@ -8,7 +8,7 @@ namespace alphacox
 struct Preset
 {
     const char* name;
-    std::vector<std::pair<const char*, float>> values; // valori "reali" (non normalizzati); gli altri tornano al default
+    std::vector<std::pair<const char*, float>> values; // "real" (denormalised) values; all others revert to default
 };
 
 inline const std::vector<Preset>& getFactoryPresets()
@@ -19,7 +19,7 @@ inline const std::vector<Preset>& getFactoryPresets()
     {
         { "Default", {} },
 
-        // --- Voce ---------------------------------------------------------------
+        // --- Vocals -------------------------------------------------------------
         { "Vocal - Smooth Leveler", { { style, 3 }, { threshold, -24 }, { ratio, 3 }, { knee, 18 }, { attack, 8 },
                                       { release, 180 }, { autoRelease, 1 }, { scHighpass, 100 }, { autoGain, 1 } } },
         { "Vocal - Upfront Rap",    { { style, 1 }, { threshold, -22 }, { ratio, 6 }, { knee, 6 }, { attack, 3 },
@@ -30,7 +30,7 @@ inline const std::vector<Preset>& getFactoryPresets()
                                       { release, 60 }, { range, 8 }, { scHighpass, 2000 }, { scBellFreq, 6500 },
                                       { scBellGain, 12 }, { stereoLink, 100 }, { lookahead, 2 } } },
 
-        // --- Batteria / strumenti -----------------------------------------------
+        // --- Drums / instruments ------------------------------------------------
         { "Drums - Bus Glue",       { { style, 5 }, { threshold, -16 }, { ratio, 4 }, { knee, 6 }, { attack, 10 },
                                       { release, 150 }, { autoRelease, 1 }, { scHighpass, 80 }, { autoGain, 1 } } },
         { "Kick - Punch",           { { style, 6 }, { threshold, -18 }, { ratio, 5 }, { knee, 3 }, { attack, 15 },

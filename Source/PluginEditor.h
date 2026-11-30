@@ -5,7 +5,7 @@
 #include "gui/Widgets.h"
 
 //==============================================================================
-/** Sfondo statico (pannelli, logo, viti) - cache in immagine per non ridisegnarlo a ogni frame. */
+/** Static background (panels, logo, screws) - cached to an image so it is not redrawn every frame. */
 class AlphaBackground final : public juce::Component
 {
 public:

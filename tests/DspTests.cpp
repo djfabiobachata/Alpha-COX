@@ -1,4 +1,4 @@
-// Test del motore di compressione: verifica rapporto statico, stabilita' e assenza di NaN.
+// Compression engine tests: static ratio, stability and absence of NaN.
 #include "dsp/CompressorEngine.h"
 #include <cstdio>
 #include <cstdlib>
@@ -14,7 +14,7 @@ int main()
     const double fs = 48000.0;
     const double pi = 3.14159265358979323846;
 
-    // 1) Ogni stile deve raggiungere circa la riduzione statica attesa (-9 dB: sinusoide a -6 dBFS, soglia -18, 4:1)
+    // 1) Every style must reach roughly the expected static reduction (-9 dB: -6 dBFS sine, threshold -18, 4:1)
     for (int st = 0; st < (int) Style::NumStyles; ++st)
     {
         CompressorEngine e;
@@ -41,7 +41,7 @@ int main()
         for (float v : l) if (! std::isfinite (v)) { CHECK (false, "NaN in style %d", st); break; }
     }
 
-    // 2) Range limita la riduzione massima
+    // 2) Range limits the maximum reduction
     {
         CompressorEngine e; e.prepare (fs, 20.0f); e.setSampleRate (fs);
         CompressorSettings s; s.thresholdDb = -40.0f; s.ratio = 100.0f; s.kneeDb = 0.0f; s.rangeDb = 6.0f;
@@ -53,7 +53,7 @@ int main()
         CHECK (g.back() >= -6.05f && g.back() < -5.5f, "range: GR %.2f expected -6", g.back());
     }
 
-    // 3) Segnale sotto soglia: guadagno unitario, lookahead = ritardo puro
+    // 3) Signal below threshold: unity gain, lookahead = pure delay
     {
         CompressorEngine e; e.prepare (fs, 20.0f); e.setSampleRate (fs);
         CompressorSettings s; s.thresholdDb = -10.0f;
@@ -64,7 +64,7 @@ int main()
         CHECK (std::abs (a[10] - 0.1f) < 1e-6f && std::abs (a[0]) < 1e-9f, "lookahead delay wrong");
     }
 
-    // 4) Saturazione e filtri estremi: nessun NaN/Inf
+    // 4) Saturation and extreme filters: no NaN/Inf
     for (int ch = 0; ch < 3; ++ch)
     {
         CompressorEngine e; e.prepare (192000.0, 20.0f); e.setSampleRate (192000.0);

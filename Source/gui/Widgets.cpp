@@ -19,7 +19,7 @@ void drawLedReadout (Graphics& g, Rectangle<float> r, const String& text, Colour
 
     const auto font = theme::monoFont (fontHeight);
     g.setFont (font);
-    // alone luminoso
+    // glow
     g.setColour (colour.withAlpha (0.22f));
     g.drawText (text, r.translated (0.0f, 0.6f).toNearestInt(), Justification::centred, false);
     g.setColour (colour);
@@ -37,7 +37,7 @@ Knob::Knob (AudioProcessorValueTreeState& state, const String& paramId, const St
     slider.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
     slider.setRotaryParameters (MathConstants<float>::pi * 1.22f, MathConstants<float>::pi * 2.78f, true);
     slider.setMouseDragSensitivity (s == Size::Large ? 320 : 240);
-    slider.setVelocityModeParameters (0.6, 1, 0.08, true, ModifierKeys::shiftModifier); // SHIFT = regolazione fine
+    slider.setVelocityModeParameters (0.6, 1, 0.08, true, ModifierKeys::shiftModifier); // SHIFT = fine adjust
     slider.getProperties().set ("bipolar", bipolar);
     addAndMakeVisible (slider);
 
@@ -212,7 +212,7 @@ void HistoryDisplay::paint (Graphics& g)
     const auto monoSmall = theme::monoFont (10.5f);
     g.setFont (monoSmall);
 
-    // --- griglia -----------------------------------------------------------------
+    // --- grid -------------------------------------------------------------------
     for (int db = 0; db >= -60; db -= 12)
     {
         const float y = dbToY ((float) db);
@@ -234,7 +234,7 @@ void HistoryDisplay::paint (Graphics& g)
         g.drawVerticalLine (roundToInt (x), plot.getY(), plot.getBottom());
     }
 
-    // --- tracce ------------------------------------------------------------------
+    // --- traces ------------------------------------------------------------------
     Path inPath, outPath, grPath;
     const float dx = plot.getWidth() / (float) (numFrames - 1);
     inPath.startNewSubPath (plot.getX(), plot.getBottom());
@@ -273,7 +273,7 @@ void HistoryDisplay::paint (Graphics& g)
         g.strokePath (grPath, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
     }
 
-    // --- soglia --------------------------------------------------------------------
+    // --- threshold --------------------------------------------------------------------
     const float thr = proc.apvts.getRawParameterValue (ids::threshold)->load();
     const float ty = dbToY (thr);
     const float dashes[] = { 7.0f, 4.0f };
@@ -289,7 +289,7 @@ void HistoryDisplay::paint (Graphics& g)
         g.drawText (t, tag, Justification::centred, false);
     }
 
-    // --- legenda -------------------------------------------------------------------
+    // --- legend --------------------------------------------------------------------
     {
         auto lg = Rectangle<float> (plot.getX(), b.getY() + 4.0f, plot.getWidth(), 16.0f);
         g.setFont (theme::labelFont (13.0f));
@@ -312,7 +312,7 @@ void HistoryDisplay::paint (Graphics& g)
         g.drawText ("GR", Rectangle<float> (plot.getRight() + 3.0f, b.getY() + 4.0f, 26.0f, 14.0f), Justification::centredLeft, false);
     }
 
-    // --- scanline + vetro ---------------------------------------------------------------
+    // --- scanlines + glass ---------------------------------------------------------------
     g.setColour (Colours::black.withAlpha (0.10f));
     for (float y = b.getY(); y < b.getBottom(); y += 3.0f)
         g.fillRect (b.getX(), y, b.getWidth(), 1.0f);
@@ -481,7 +481,7 @@ void GainReductionMeter::paint (Graphics& g)
     auto angleFor = [&] (float pos) { return -maxA + pos * 2.0f * maxA; };
     auto pt = [&] (float a, float r) { return Point<float> (pivot.x + std::sin (a) * r, pivot.y - std::cos (a) * r); };
 
-    // zona arancione (riduzione forte)
+    // orange zone (heavy reduction)
     {
         Path zone;
         zone.addCentredArc (pivot.x, pivot.y, R - 3.0f, R - 3.0f, 0.0f, angleFor (grToPos (-20.0f)), angleFor (grToPos (-10.0f)), true);
@@ -515,14 +515,14 @@ void GainReductionMeter::paint (Graphics& g)
     g.setFont (theme::headingFont (jlimit (9.0f, 14.0f, h * 0.12f)).withExtraKerningFactor (0.12f));
     g.drawText ("GAIN REDUCTION", Rectangle<float> (face.getX(), face.getBottom() - h * 0.44f, face.getWidth(), h * 0.14f), Justification::centred, false);
 
-    // lancetta
+    // needle
     const float a = angleFor (needlePos);
     g.setColour (Colours::black.withAlpha (0.25f));
     g.drawLine (Line<float> (pivot.translated (2.0f, 1.0f), pt (a, R + 8.0f).translated (2.0f, 1.0f)), 2.0f);
     g.setColour (Colour (0xff111111));
     g.drawLine (Line<float> (pivot, pt (a, R + 8.0f)), 1.6f);
 
-    // piastra di copertura
+    // cover plate
     const auto plate = Rectangle<float> (face.getX(), face.getBottom() - h * 0.20f, face.getWidth(), h * 0.20f + 2.0f);
     g.setColour (Colour (0xff0c0c0d));
     g.fillRect (plate);

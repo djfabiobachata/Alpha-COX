@@ -6,7 +6,7 @@
 #include "Parameters.h"
 
 //==============================================================================
-/** Un fotogramma della cronologia mostrata nel display (livelli lineari, GR in dB). */
+/** One frame of the history shown in the display (linear levels, GR in dB). */
 struct HistoryFrame
 {
     float inPeak = 0.0f;
@@ -55,16 +55,16 @@ public:
     //==========================================================================
     juce::AudioProcessorValueTreeState apvts;
 
-    // Metering (scritti dall'audio thread, letti dalla GUI)
+    // Metering (written by the audio thread, read by the GUI)
     std::atomic<float> inLevel[2] { 0.0f, 0.0f }, outLevel[2] { 0.0f, 0.0f };
     std::atomic<float> currentGrDb { 0.0f };
     std::atomic<int>   latencyReport { 0 };
     std::atomic<bool>  sidechainConnected { false };
 
-    /** Lettura della cronologia dalla GUI. Ritorna il numero di frame letti. */
+    /** Reads the history from the GUI. Returns the number of frames read. */
     int readHistory (HistoryFrame* dest, int maxFrames);
 
-    /** Make-up automatico (dB) calcolato dalla curva corrente. */
+    /** Automatic makeup gain (dB) computed from the current curve. */
     float computeAutoGainDb() const;
 
 private:
@@ -100,7 +100,7 @@ private:
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> inGainSm, outGainSm;
     juce::SmoothedValue<float> mixSm;
 
-    // cronologia
+    // history
     juce::AbstractFifo historyFifo { 2048 };
     std::array<HistoryFrame, 2048> historyData {};
     int samplesPerFrame = 512, frameCounter = 0;

@@ -1,5 +1,5 @@
-; Installer Windows di Alpha COX (Inno Setup 6)
-; Compilato dalla CI con: ISCC /DMyAppVersion=x.y.z /DArtDir=<artefatti> /DOutDir=<output> AlphaCOX.iss
+; Alpha COX Windows installer (Inno Setup 6)
+; Built by CI with: ISCC /DMyAppVersion=x.y.z /DArtDir=<artefacts> /DOutDir=<output> AlphaCOX.iss
 
 #define MyAppName "Alpha COX"
 #define MyPublisher "Alpha Plugins"

@@ -3,10 +3,10 @@ cmake_minimum_required(VERSION 3.22)
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" ALPHA_COX_VERSION LIMIT_COUNT 1)
 string(STRIP "${ALPHA_COX_VERSION}" ALPHA_COX_VERSION)
 
-# macOS: compatibile da macOS 10.13 (la CI compila universal arm64 + x86_64)
+# macOS: compatible with macOS 10.13+ (CI builds universal arm64 + x86_64)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS version")
 
-# Windows: runtime statico -> nessun Visual C++ Redistributable da installare
+# Windows: static runtime -> no Visual C++ Redistributable needed
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 project(AlphaCOX VERSION ${ALPHA_COX_VERSION} LANGUAGES C CXX)
@@ -77,7 +77,7 @@ target_link_libraries(AlphaCOX
         juce::juce_recommended_warning_flags
 )
 
-# Test del motore DSP (nessuna dipendenza da JUCE)
+# DSP engine tests (no JUCE dependency)
 option(ALPHA_COX_BUILD_TESTS "Build DSP unit tests" ON)
 if(ALPHA_COX_BUILD_TESTS)
     enable_testing()

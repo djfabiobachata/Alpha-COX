@@ -18,7 +18,7 @@ namespace
         "PUMPING - linear release, EDM-style pumping"
     };
 
-    // Layout di base (coordinate a 1120 x 760)
+    // Base layout (coordinates at 1120 x 760)
     const Rectangle<float> rDynamics  { 10.0f,  84.0f, 270.0f, 340.0f };
     const Rectangle<float> rMonitor   { 288.0f, 84.0f, 544.0f, 340.0f };
     const Rectangle<float> rTiming    { 840.0f, 84.0f, 270.0f, 340.0f };
@@ -39,14 +39,14 @@ void AlphaBackground::paint (Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
 
-    // fondo nero con texture puntinata
+    // black background with dotted texture
     g.fillAll (theme::background);
     g.setColour (Colours::white.withAlpha (0.025f));
     for (float y = 2.0f; y < b.getHeight(); y += 5.0f)
         for (float x = (std::fmod (y, 10.0f) < 5.0f ? 2.0f : 4.5f); x < b.getWidth(); x += 5.0f)
             g.fillRect (x, y, 1.0f, 1.0f);
 
-    // banda header
+    // header strip
     const auto header = Rectangle<float> (6.0f, 6.0f, b.getWidth() - 12.0f, 70.0f);
     theme::drawPanel (g, header, {}, true);
 
@@ -66,13 +66,13 @@ void AlphaBackground::paint (Graphics& g)
         g.drawText ("DYNAMIC RANGE COMPRESSOR", Rectangle<float> (28.0f, 58.0f, 330.0f, 14.0f), Justification::centredLeft, false);
     }
 
-    // etichette header
+    // header labels
     g.setFont (theme::labelFont (11.5f).withExtraKerningFactor (0.25f));
     g.setColour (theme::muted);
     g.drawText ("PRESET", Rectangle<float> (452.0f, 12.0f, 120.0f, 14.0f), Justification::centredLeft, false);
     g.drawText ("OVERSAMPLING", Rectangle<float> (816.0f, 12.0f, 150.0f, 14.0f), Justification::centredLeft, false);
 
-    // targhetta modello + LED di alimentazione
+    // model plate + power LED
     {
         const auto plate = Rectangle<float> (986.0f, 22.0f, 112.0f, 40.0f);
         theme::drawInset (g, plate, Colour (0xff0d0d0f), 3.0f);
@@ -91,7 +91,7 @@ void AlphaBackground::paint (Graphics& g)
     for (auto& p : panels)
         theme::drawPanel (g, p.bounds, p.title, true);
 
-    // nota nel pannello stereo
+    // note in the stereo panel
     g.setFont (theme::labelFont (11.5f));
     g.setColour (theme::muted);
     g.drawFittedText ("0% = DUAL MONO\n100% = LINKED\n\nM/S: MID and SIDE\ncompressed separately",
@@ -184,7 +184,7 @@ AlphaCoxAudioProcessorEditor::AlphaCoxAudioProcessorEditor (AlphaCoxAudioProcess
 
     historyScratch.resize (2048);
 
-    // dimensioni: ridimensionabile mantenendo le proporzioni
+    // size: resizable with a fixed aspect ratio
     setResizable (true, true);
     setResizeLimits (baseWidth / 2, baseHeight / 2, baseWidth * 2, baseHeight * 2);
     if (auto* c = getConstrainer())

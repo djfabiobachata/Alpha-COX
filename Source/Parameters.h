@@ -4,7 +4,7 @@
 
 namespace alphacox::ids
 {
-    // Gli ID non devono MAI cambiare: le DAW li usano per salvare progetti e automazioni.
+    // IDs must NEVER change: DAWs use them to store projects and automation.
     inline constexpr const char* inputGain   = "inputGain";
     inline constexpr const char* threshold   = "threshold";
     inline constexpr const char* ratio       = "ratio";
@@ -36,8 +36,8 @@ namespace alphacox::ids
 namespace alphacox
 {
 
-/** Parametro on/off che memorizza sempre 0 o 1 (AudioParameterBool conserva il valore grezzo,
-    cosa che fa fallire il ripristino dello stato in alcuni host e in pluginval). */
+/** On/off parameter that always stores exactly 0 or 1 (AudioParameterBool keeps the raw value,
+    which breaks state restoration in some hosts and in pluginval). */
 class BoolParam final : public juce::RangedAudioParameter
 {
 public:

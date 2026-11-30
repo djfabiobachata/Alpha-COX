@@ -179,7 +179,7 @@ void AlphaCoxAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     if (numSamples == 0)
         return;
 
-    // canali di uscita senza ingresso corrispondente -> silenzio
+    // output channels with no matching input -> silence
     for (int ch = getMainBusNumInputChannels(); ch < getMainBusNumOutputChannels(); ++ch)
         buffer.clear (ch, 0, numSamples);
 
@@ -252,7 +252,7 @@ void AlphaCoxAudioProcessor::processChunk (juce::AudioBuffer<float>& buffer, int
 
     updateEngineSettings();
 
-    // --- input gain + meter ingresso --------------------------------------------
+    // --- input gain + input meter ---------------------------------------------
     inGainSm.setTargetValue (juce::Decibels::decibelsToGain (p.inputGain->load()));
     float inPk[2] { 0.0f, 0.0f };
     for (int i = 0; i < num; ++i)
@@ -265,7 +265,7 @@ void AlphaCoxAudioProcessor::processChunk (juce::AudioBuffer<float>& buffer, int
         }
     }
 
-    // --- percorso dry ritardato (allineato alla latenza) ----------------------------
+    // --- delayed dry path (latency-aligned) ----------------------------------------
     {
         const int len = dryDelay.getNumSamples();
         int w = dryWritePos;

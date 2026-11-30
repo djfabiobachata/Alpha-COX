@@ -1,8 +1,8 @@
 /*
   ==============================================================================
     Alpha COX - Compressor engine
-    Motore di compressione indipendente da JUCE (C++17 puro) per poterlo
-    testare in isolamento. Lavora al sample-rate che riceve (anche sovracampionato).
+    JUCE-independent compression engine (plain C++17) so it can be tested
+    in isolation. Runs at whatever sample rate it is given (including oversampled).
   ==============================================================================
 */
 #pragma once
@@ -18,22 +18,22 @@ namespace alphacox
 //==============================================================================
 enum class Style : int
 {
-    Clean = 0,   // feed-forward trasparente, rilevatore di picco
-    Classic,     // feedback, carattere "VCA" anni '70
-    Opto,        // feedback, release dipendente dalla quantita' di riduzione
-    Vocal,       // knee molto ampio, rilevatore RMS veloce
-    Mastering,   // RMS morbido + release adattivo, molto trasparente
-    Bus,         // "glue" per gruppi e mix bus, release adattivo
-    Punch,       // feedback, lascia passare i transienti
-    Pumping,     // release lineare in dB: pompaggio evidente (EDM)
+    Clean = 0,   // transparent feed-forward, peak detector
+    Classic,     // feedback, 70s "VCA" character
+    Opto,        // feedback, release depends on the amount of reduction
+    Vocal,       // very wide knee, fast RMS detector
+    Mastering,   // smooth RMS + adaptive release, very transparent
+    Bus,         // "glue" for groups and mix bus, adaptive release
+    Punch,       // feedback, lets transients through
+    Pumping,     // linear-in-dB release: obvious pumping (EDM)
     NumStyles
 };
 
 enum class Character : int
 {
     Off = 0,
-    Warm,   // saturazione asimmetrica morbida (armoniche pari)
-    Punch   // soft-clip simmetrico piu' duro (armoniche dispari)
+    Warm,   // soft asymmetric saturation (even harmonics)
+    Punch   // harder symmetric soft-clip (odd harmonics)
 };
 
 inline const char* styleName (int s)
@@ -65,7 +65,7 @@ struct CompressorSettings
 };
 
 //==============================================================================
-/** Filtro di stato TPT (Simper/Zavalishin) - stabile anche con modulazione. */
+/** TPT state-variable filter (Simper/Zavalishin) - stable under modulation. */
 struct SvfFilter
 {
     void reset() noexcept { ic1 = ic2 = 0.0f; }
@@ -122,7 +122,7 @@ class CompressorEngine
 public:
     static constexpr int maxChannels = 2;
 
-    /** Curva statica (dB in -> dB di guadagno, <= 0). Usata anche dalla GUI. */
+    /** Static curve (input dB -> gain dB, <= 0). Also used by the GUI. */
     static float staticGainDb (float inDb, float thresholdDb, float ratio, float kneeDb) noexcept
     {
         return staticGainDbSlope (inDb, thresholdDb, 1.0f / std::max (ratio, 1.0f) - 1.0f, kneeDb);
@@ -141,7 +141,7 @@ public:
         return over > 0.0f ? slope * over : 0.0f;
     }
 
-    /** Knee effettivo per lo stile scelto (alcuni stili allargano il knee). */
+    /** Effective knee for the chosen style (some styles widen the knee). */
     static float effectiveKnee (Style s, float kneeDb) noexcept
     {
         if (s == Style::Vocal)     return std::max (kneeDb, 18.0f);
@@ -151,7 +151,7 @@ public:
         return kneeDb;
     }
 
-    /** Alloca tutto per il sample-rate massimo: dopo non alloca piu'. */
+    /** Allocates everything for the maximum sample rate: no allocations afterwards. */
     void prepare (double maxSampleRate, float maxLookaheadMs)
     {
         const int maxLa = (int) std::ceil (maxSampleRate * maxLookaheadMs * 0.001) + 4;
@@ -193,8 +193,8 @@ public:
 
     const CompressorSettings& getSettings() const noexcept { return set; }
 
-    /** main: audio da comprimere (in-place). sc: segnale di detection (viene filtrato in-place).
-        grOut (opzionale): riduzione di guadagno per campione (min tra i canali, dB <= 0). */
+    /** main: audio to compress (in place). sc: detection signal (filtered in place).
+        grOut (optional): per-sample gain reduction (minimum across channels, dB <= 0). */
     void process (float* const* main, float* const* sc, int numChannels, int numSamples, float* grOut) noexcept
     {
         numChannels = std::clamp (numChannels, 1, maxChannels);
@@ -211,7 +211,7 @@ public:
             float level[maxChannels] {};
             float maxLevel = -200.0f;
 
-            // --- rilevamento -------------------------------------------------
+            // --- detection --------------------------------------------------
             for (int c = 0; c < numChannels; ++c)
             {
                 float s = sc[c][i];
@@ -225,7 +225,7 @@ public:
                 if (useRms)
                 {
                     ms[c] += (1.0f - rmsCoef) * (s * s - ms[c]);
-                    e = std::sqrt (std::max (2.0f * ms[c], 0.0f)); // scala RMS = picco per una sinusoide
+                    e = std::sqrt (std::max (2.0f * ms[c], 0.0f)); // scale so RMS == peak for a sine wave
                 }
                 else
                 {
@@ -242,7 +242,7 @@ public:
 
             float minGr = 0.0f;
 
-            // --- calcolo guadagno + balistica --------------------------------
+            // --- gain computer + ballistics ----------------------------------
             for (int c = 0; c < numChannels; ++c)
             {
                 const float l = link * maxLevel + (1.0f - link) * level[c];
@@ -272,13 +272,13 @@ public:
 
                         if (set.style == Style::Opto)
                         {
-                            // piu' riduzione = release piu' lento (come una cella ottica)
+                            // more reduction = slower release (like an optical cell)
                             const float t = releaseMsEff * (1.0f + 0.12f * std::abs (g));
                             coef = msToCoef (t);
                         }
                         else if (programDependent)
                         {
-                            // compressione sostenuta -> release lento; transienti -> veloce
+                            // sustained compression -> slow release; transients -> fast
                             const float sustain = g < -0.05f ? std::clamp (avgGr[c] / g, 0.0f, 1.0f) : 1.0f;
                             const float t = releaseMsEff * (0.25f + 1.5f * sustain);
                             coef = msToCoef (t);
@@ -299,7 +299,7 @@ public:
             if (grOut != nullptr)
                 grOut[i] = minGr;
 
-            // --- lookahead + applicazione ------------------------------------
+            // --- lookahead + apply gain --------------------------------------
             int readPos = writePos - lookahead;
             if (readPos < 0)
                 readPos += bufSize;
@@ -348,14 +348,14 @@ private:
         {
             const float xa = x + 0.18f * set.drive * x * x;
             float y = std::tanh (d * xa) / d;
-            // DC blocker (asimmetria -> componente continua)
+            // DC blocker (asymmetry -> DC offset)
             const float out = y - dcIn[c] + dcCoef * dc[c];
             dcIn[c] = y;
             dc[c] = out;
             return out;
         }
 
-        // Punch: soft clip cubico
+        // Punch: cubic soft clip
         const float v = d * x;
         float y;
         if (v > 1.0f)       y = 2.0f / 3.0f;
@@ -368,8 +368,8 @@ private:
     {
         knee = effectiveKnee (set.style, set.kneeDb);
 
-        // Negli stili in feedback il detector "vede" l'uscita: correggiamo la pendenza
-        // cosi' che il rapporto statico risultante coincida con quello impostato.
+        // In feedback styles the detector "sees" the output: correct the slope
+        // so that the resulting static ratio matches the one that was set.
         ffSlope = 1.0f / std::max (set.ratio, 1.0f) - 1.0f;
         fbSlope = ffSlope / (1.0f + feedbackAmount * ffSlope);
 
@@ -394,7 +394,7 @@ private:
         rmsCoef     = rmsMs > 0.0f ? msToCoef (rmsMs) : 0.0f;
         avgCoef     = msToCoef (400.0f);
         holdSamples = (int) std::round (set.holdMs * 0.001 * fs);
-        linearReleaseStep = (float) (30.0 / std::max (1.0, rel * 0.001 * fs)); // 30 dB per "release"
+        linearReleaseStep = (float) (30.0 / std::max (1.0, rel * 0.001 * fs)); // 30 dB per "release" time
         dcCoef = (float) std::exp (-2.0 * 3.14159265358979323846 * 8.0 / fs);
 
         bellActive = std::abs (set.scBellGainDb) > 0.01f;

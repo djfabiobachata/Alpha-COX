@@ -4,7 +4,7 @@
 
 namespace alphacox::theme
 {
-    // Palette: nero profondo, giallo "hazard", pochi accenti arancioni
+    // Palette: deep black, "hazard" yellow, a few orange accents
     inline const juce::Colour background   { 0xff0a0a0b };
     inline const juce::Colour panelTop     { 0xff1c1c1f };
     inline const juce::Colour panelBottom  { 0xff121214 };
@@ -55,7 +55,7 @@ namespace alphacox::theme
        #endif
     }
 
-    /** Vite decorativa da pannello. */
+    /** Decorative panel screw. */
     inline void drawScrew (juce::Graphics& g, juce::Point<float> c, float r, float angle = 0.6f)
     {
         g.setColour (juce::Colours::black.withAlpha (0.6f));
@@ -68,7 +68,7 @@ namespace alphacox::theme
         g.drawLine (c.x - dx, c.y - dy, c.x + dx, c.y + dy, juce::jmax (1.0f, r * 0.3f));
     }
 
-    /** Pannello in stile rack con titolo, bordi e viti. */
+    /** Rack-style panel with title, borders and screws. */
     inline void drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& title, bool screws = true)
     {
         g.setColour (panelShadow.withAlpha (0.7f));
@@ -110,7 +110,7 @@ namespace alphacox::theme
         }
     }
 
-    /** Riquadro "incassato" (schermi, display). */
+    /** Recessed frame (screens, displays). */
     inline void drawInset (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour fill, float corner = 4.0f)
     {
         g.setColour (juce::Colours::black);

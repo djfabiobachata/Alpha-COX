@@ -34,7 +34,7 @@ void AlphaLookAndFeel::drawRotarySlider (Graphics& g, int x, int y, int w, int h
     const float angle = startAngle + pos * (endAngle - startAngle);
     const bool enabled = s.isEnabled();
 
-    // --- scala con tacche ---------------------------------------------------------
+    // --- tick scale -------------------------------------------------------------
     const int ticks = 11;
     for (int i = 0; i < ticks; ++i)
     {
@@ -47,7 +47,7 @@ void AlphaLookAndFeel::drawRotarySlider (Graphics& g, int x, int y, int w, int h
         g.drawLine (c.x + sx * r1, c.y + cy * r1, c.x + sx * r2, c.y + cy * r2, major ? 1.6f : 1.1f);
     }
 
-    // --- arco del valore --------------------------------------------------------------
+    // --- value arc ------------------------------------------------------------------
     const float arcR = outerR - 8.0f;
     const float arcW = jmax (2.0f, diameter * 0.04f);
     {
@@ -71,7 +71,7 @@ void AlphaLookAndFeel::drawRotarySlider (Graphics& g, int x, int y, int w, int h
         }
     }
 
-    // --- corpo della manopola (zigrinato) ------------------------------------------------
+    // --- knob body (knurled) ------------------------------------------------------------
     const float kr = arcR - arcW - 4.0f;
     if (kr < 4.0f)
         return;
@@ -106,7 +106,7 @@ void AlphaLookAndFeel::drawRotarySlider (Graphics& g, int x, int y, int w, int h
         g.drawEllipse (c.x - kr, c.y - kr, kr * 2.0f, kr * 2.0f, 1.0f);
     }
 
-    // --- indicatore ---------------------------------------------------------------------
+    // --- pointer ----------------------------------------------------------------------
     const float sx = std::sin (angle), cy = -std::cos (angle);
     const float pw = jmax (2.0f, kr * 0.12f);
     const Line<float> pointer (c.x + sx * capR * 0.18f, c.y + cy * capR * 0.18f, c.x + sx * kr * 0.93f, c.y + cy * kr * 0.93f);

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Crea l'installer .pkg (VST3 + AU + app) e lo .zip per macOS.
-# Uso: package_macos.sh <cartella_artefatti> <versione> <cartella_output>
+# Builds the .pkg installer (VST3 + AU + app) and the .zip for macOS.
+# Usage: package_macos.sh <artefacts_dir> <version> <output_dir>
 set -euo pipefail
 
 ART="$1"
@@ -19,7 +19,7 @@ make_component () {
     mkdir -p "$root"
     cp -R "$src" "$root/"
 
-    # Impedisce a Installer di "ricollocare" il bundle se ne esiste una copia altrove
+    # Stop Installer from "relocating" the bundle if a copy already exists elsewhere
     pkgbuild --analyze --root "$root" "$WORK/$suffix.plist"
     /usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" "$WORK/$suffix.plist" || true
 
@@ -64,7 +64,7 @@ XML
 
 productbuild --distribution "$WORK/distribution.xml" --package-path "$WORK" "$OUT/Alpha-COX-$VERSION-macOS.pkg"
 
-# Archivio zip per l'installazione manuale
+# Zip archive for manual installation
 ZIPDIR="$WORK/Alpha-COX-$VERSION-macOS"
 mkdir -p "$ZIPDIR"
 cp -R "$ART/VST3/$NAME.vst3" "$ART/AU/$NAME.component" "$ART/Standalone/$NAME.app" "$ZIPDIR/"
