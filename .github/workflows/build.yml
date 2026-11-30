@@ -27,7 +27,7 @@ jobs:
       matrix:
         include:
           - name: macOS
-            os: macos-latest
+            os: macos-15-intel   # i runner Apple Silicon hanno spesso code lunghe; la build resta universal
           - name: Windows
             os: windows-2022
           - name: Linux
