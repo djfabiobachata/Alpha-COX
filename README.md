@@ -111,8 +111,8 @@ scripts/, installer/       creazione degli installer Mac (.pkg) e Windows (Inno 
 
 ## Note
 
-Alpha COX è un progetto indipendente: offre un set di funzioni paragonabile ai compressori professionali
-moderni ma non contiene codice, grafica o marchi di terze parti e non è affiliato a FabFilter.
+Alpha COX è un progetto indipendente: tutto il codice DSP e la grafica sono originali e non contiene codice,
+grafica o marchi di terze parti (a parte il framework JUCE indicato sotto).
 
 Costruito con [JUCE](https://juce.com) 8. JUCE è disponibile con licenza AGPLv3 oppure con licenza commerciale
 (la licenza *Starter* è gratuita sotto una certa soglia di fatturato): se distribuisci il plugin, verifica

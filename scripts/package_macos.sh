@@ -53,7 +53,7 @@ cat > "$WORK/distribution.xml" <<XML
     <choice id="au" title="Audio Unit (Logic Pro, GarageBand, Final Cut Pro...)" start_selected="true">
         <pkg-ref id="$ID.au"/>
     </choice>
-    <choice id="app" title="Applicazione Standalone" start_selected="true">
+    <choice id="app" title="Standalone application" start_selected="true">
         <pkg-ref id="$ID.app"/>
     </choice>
     <pkg-ref id="$ID.vst3" version="$VERSION">AlphaCOX-vst3.pkg</pkg-ref>
@@ -68,19 +68,19 @@ productbuild --distribution "$WORK/distribution.xml" --package-path "$WORK" "$OU
 ZIPDIR="$WORK/Alpha-COX-$VERSION-macOS"
 mkdir -p "$ZIPDIR"
 cp -R "$ART/VST3/$NAME.vst3" "$ART/AU/$NAME.component" "$ART/Standalone/$NAME.app" "$ZIPDIR/"
-cat > "$ZIPDIR/LEGGIMI.txt" <<TXT
-Alpha COX $VERSION - installazione manuale su macOS
+cat > "$ZIPDIR/README.txt" <<TXT
+Alpha COX $VERSION - manual installation on macOS
 
-1. Copia "Alpha COX.vst3"      in  /Library/Audio/Plug-Ins/VST3/
-2. Copia "Alpha COX.component" in  /Library/Audio/Plug-Ins/Components/
-3. Copia "Alpha COX.app"       in  /Applications/
-4. Il plugin non e' firmato da Apple: apri il Terminale ed esegui
+1. Copy "Alpha COX.vst3"      to  /Library/Audio/Plug-Ins/VST3/
+2. Copy "Alpha COX.component" to  /Library/Audio/Plug-Ins/Components/
+3. Copy "Alpha COX.app"       to  /Applications/
+4. The plugin is not notarized by Apple: open Terminal and run
 
    sudo xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/Alpha COX.vst3" "/Library/Audio/Plug-Ins/Components/Alpha COX.component" "/Applications/Alpha COX.app"
 
-5. Riavvia la DAW e fai una nuova scansione dei plugin.
+5. Restart your DAW and rescan plugins.
 
-Piu' semplice: usa il file .pkg, installa tutto in automatico.
+Easier: use the .pkg installer, it installs everything automatically.
 TXT
 (cd "$WORK" && ditto -c -k --sequesterRsrc --keepParent "Alpha-COX-$VERSION-macOS" "$OUT/Alpha-COX-$VERSION-macOS.zip")
 

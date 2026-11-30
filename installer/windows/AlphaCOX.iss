@@ -35,16 +35,15 @@ UninstallDisplayName={#MyAppName}
 CloseApplications=yes
 
 [Languages]
-Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Types]
-Name: "full"; Description: "Installazione completa"
-Name: "custom"; Description: "Installazione personalizzata"; Flags: iscustom
+Name: "full"; Description: "Full installation"
+Name: "custom"; Description: "Custom installation"; Flags: iscustom
 
 [Components]
-Name: "vst3"; Description: "Plugin VST3 (FL Studio, Ableton, Cubase, Reaper, Premiere Pro, DaVinci Resolve...)"; Types: full custom; Flags: fixed
-Name: "standalone"; Description: "Applicazione Standalone"; Types: full
+Name: "vst3"; Description: "VST3 plugin (FL Studio, Ableton, Cubase, Reaper, Premiere Pro, DaVinci Resolve...)"; Types: full custom; Flags: fixed
+Name: "standalone"; Description: "Standalone application"; Types: full
 
 [Files]
 Source: "{#ArtDir}\VST3\Alpha COX.vst3\*"; DestDir: "{commoncf64}\VST3\Alpha COX.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: vst3

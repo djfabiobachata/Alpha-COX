@@ -50,7 +50,7 @@ juce_add_plugin(AlphaCOX
     AU_MAIN_TYPE                kAudioUnitType_Effect
     AU_SANDBOX_SAFE             TRUE
     MICROPHONE_PERMISSION_ENABLED TRUE
-    MICROPHONE_PERMISSION_TEXT  "Alpha COX Standalone usa l'ingresso audio per elaborarlo in tempo reale."
+    MICROPHONE_PERMISSION_TEXT  "Alpha COX Standalone uses the audio input to process it in real time."
 )
 
 target_sources(AlphaCOX PRIVATE

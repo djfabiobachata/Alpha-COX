@@ -173,20 +173,20 @@ jobs:
           body: |
             ## Alpha COX v${{ steps.check.outputs.version }}
 
-            Compressore professionale VST3 / AU / Standalone per macOS (Apple Silicon + Intel) e Windows (64 bit).
+            Professional VST3 / AU / Standalone compressor for macOS (Apple Silicon + Intel) and Windows (64-bit).
 
             ### Download
-            | Sistema | File consigliato |
+            | System | Recommended file |
             |---|---|
-            | **macOS** | `Alpha-COX-${{ steps.check.outputs.version }}-macOS.pkg` (installa VST3, AU e app) |
-            | **Windows** | `Alpha-COX-${{ steps.check.outputs.version }}-Windows-Setup.exe` (installa VST3 e app) |
+            | **macOS** | `Alpha-COX-${{ steps.check.outputs.version }}-macOS.pkg` (installs VST3, AU and the app) |
+            | **Windows** | `Alpha-COX-${{ steps.check.outputs.version }}-Windows-Setup.exe` (installs VST3 and the app) |
 
-            Le versioni `.zip` contengono gli stessi file per l'installazione manuale.
+            The `.zip` files contain the same files for manual installation.
 
-            ### Primo avvio su Mac
-            Il pacchetto non e' firmato da Apple: fai **clic destro sul .pkg → Apri**, oppure vai in
-            *Impostazioni di Sistema → Privacy e sicurezza → Apri comunque*.
+            ### First launch on macOS
+            The installer is not notarized by Apple: **right-click the .pkg → Open**, or go to
+            *System Settings → Privacy & Security → Open Anyway*.
 
-            ### Primo avvio su Windows
-            Se compare SmartScreen: **Ulteriori informazioni → Esegui comunque**.
+            ### First launch on Windows
+            If SmartScreen appears: **More info → Run anyway**.
           files: release/*

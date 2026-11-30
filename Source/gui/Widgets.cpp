@@ -46,7 +46,7 @@ Knob::Knob (AudioProcessorValueTreeState& state, const String& paramId, const St
     if (auto* param = state.getParameter (paramId))
     {
         slider.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
-        slider.setTooltip (param->getName (64) + "  -  doppio click: valore di default, SHIFT: regolazione fine");
+        slider.setTooltip (param->getName (64) + "  -  double-click: default value, SHIFT: fine adjust");
     }
 
     slider.onValueChange = [this] { repaint (readoutArea); };
@@ -153,7 +153,7 @@ HistoryDisplay::HistoryDisplay (AlphaCoxAudioProcessor& p) : proc (p)
     thresholdParam = proc.apvts.getParameter (ids::threshold);
     for (auto& f : ring)
         f = {};
-    setTooltip ("Trascina la linea gialla per regolare la soglia (doppio click = default)");
+    setTooltip ("Drag the yellow line to set the threshold (double-click = default)");
 }
 
 void HistoryDisplay::push (const HistoryFrame* frames, int num)

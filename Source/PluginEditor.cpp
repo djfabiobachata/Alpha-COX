@@ -8,14 +8,14 @@ namespace
 {
     const StringArray styleDescriptions
     {
-        "CLEAN - trasparente e preciso, per ogni uso",
-        "CLASSIC - feedback stile VCA anni '70, musicale",
-        "OPTO - cella ottica: release morbido, voce e basso",
-        "VOCAL - knee ampio automatico, livella la voce",
-        "MASTERING - RMS + release adattivo, trasparente",
-        "BUS - colla per gruppi e mix bus",
-        "PUNCH - lascia passare i transienti",
-        "PUMPING - release lineare, pompaggio EDM"
+        "CLEAN - transparent and precise, all-purpose",
+        "CLASSIC - 70s-style VCA feedback, musical",
+        "OPTO - optical cell: smooth release, vocals & bass",
+        "VOCAL - wide automatic knee, levels vocals",
+        "MASTERING - RMS + adaptive release, transparent",
+        "BUS - glue for groups and mix bus",
+        "PUNCH - lets transients through",
+        "PUMPING - linear release, EDM-style pumping"
     };
 
     // Layout di base (coordinate a 1120 x 760)
@@ -94,7 +94,7 @@ void AlphaBackground::paint (Graphics& g)
     // nota nel pannello stereo
     g.setFont (theme::labelFont (11.5f));
     g.setColour (theme::muted);
-    g.drawFittedText ("0% = DUAL MONO\n100% = LINKED\n\nM/S: MID e SIDE\ncompressi a parte",
+    g.drawFittedText ("0% = DUAL MONO\n100% = LINKED\n\nM/S: MID and SIDE\ncompressed separately",
                       Rectangle<int> (556, 668, 110, 70), Justification::centred, 5);
 }
 
@@ -148,7 +148,7 @@ AlphaCoxAudioProcessorEditor::AlphaCoxAudioProcessorEditor (AlphaCoxAudioProcess
         presetBox.addItem (presets[(size_t) i].name, i + 1);
     presetBox.setSelectedId (proc.getCurrentProgram() + 1, dontSendNotification);
     presetBox.onChange = [this] { selectPreset (presetBox.getSelectedId() - 1); };
-    presetBox.setTooltip ("Preset di fabbrica");
+    presetBox.setTooltip ("Factory presets");
 
     for (auto* b : { &prevButton, &nextButton })
         content.addAndMakeVisible (b);
@@ -156,8 +156,8 @@ AlphaCoxAudioProcessorEditor::AlphaCoxAudioProcessorEditor (AlphaCoxAudioProcess
     nextButton.onClick = [this] { const int n = proc.getNumPrograms(); selectPreset ((proc.getCurrentProgram() + 1) % n); };
 
     content.addAndMakeVisible (osButtons);
-    osButtons.setTooltips ({ "Nessun oversampling (latenza zero)", "Oversampling 2x: meno aliasing con attacchi rapidi e saturazione",
-                             "Oversampling 4x: qualita' massima (piu' CPU)" });
+    osButtons.setTooltips ({ "No oversampling (zero latency)", "2x oversampling: less aliasing with fast attacks and saturation",
+                             "4x oversampling: maximum quality (more CPU)" });
 
     for (Component* c : std::initializer_list<Component*> {
              &threshold, &ratio, &knee, &range, &history, &terminal, &grMeter, &transfer,
@@ -168,14 +168,14 @@ AlphaCoxAudioProcessorEditor::AlphaCoxAudioProcessorEditor (AlphaCoxAudioProcess
         content.addAndMakeVisible (c);
 
     styleButtons.setTooltips (styleDescriptions);
-    characterButtons.setTooltips ({ "Nessuna saturazione", "Saturazione calda asimmetrica (armoniche pari)",
-                                    "Soft-clip incisivo (armoniche dispari)" });
-    autoRelease.setTooltip ("Release adattivo: veloce sui transienti, lento sui suoni sostenuti");
-    scExternal.setTooltip ("Usa l'ingresso sidechain esterno (instradalo dalla DAW)");
-    scListen.setTooltip ("Ascolta il segnale di detection filtrato");
-    midSide.setTooltip ("Comprime separatamente Mid e Side (usa Link per collegarli)");
-    autoGain.setTooltip ("Compensazione automatica del volume");
-    bypass.setTooltip ("Bypass (mantiene la compensazione della latenza)");
+    characterButtons.setTooltips ({ "No saturation", "Warm asymmetric saturation (even harmonics)",
+                                    "Punchy soft-clip (odd harmonics)" });
+    autoRelease.setTooltip ("Adaptive release: fast on transients, slow on sustained material");
+    scExternal.setTooltip ("Use the external sidechain input (route it from your DAW)");
+    scListen.setTooltip ("Listen to the filtered detection signal");
+    midSide.setTooltip ("Compress Mid and Side separately (use Link to tie them together)");
+    autoGain.setTooltip ("Automatic makeup gain");
+    bypass.setTooltip ("Bypass (keeps latency compensation)");
 
     styleInfo.setFont (theme::labelFont (13.0f));
     styleInfo.setColour (Label::textColourId, theme::cream.withAlpha (0.75f));
