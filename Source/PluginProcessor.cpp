@@ -40,7 +40,7 @@ AlphaCoxAudioProcessor::AlphaCoxAudioProcessor()
     p.outputGain  = get (ids::outputGain);
     p.mix         = get (ids::mix);
 
-    bypassParam = dynamic_cast<juce::AudioParameterBool*> (apvts.getParameter (ids::bypass));
+    bypassParam = dynamic_cast<BoolParam*> (apvts.getParameter (ids::bypass));
     jassert (bypassParam != nullptr);
 }
 

@@ -36,6 +36,35 @@ namespace alphacox::ids
 namespace alphacox
 {
 
+/** Parametro on/off che memorizza sempre 0 o 1 (AudioParameterBool conserva il valore grezzo,
+    cosa che fa fallire il ripristino dello stato in alcuni host e in pluginval). */
+class BoolParam final : public juce::RangedAudioParameter
+{
+public:
+    BoolParam (const juce::ParameterID& id, const juce::String& paramName, bool defaultValue)
+        : RangedAudioParameter (id, paramName), value (defaultValue ? 1.0f : 0.0f), defaultVal (defaultValue ? 1.0f : 0.0f) {}
+
+    float getValue() const override                  { return value.load(); }
+    void setValue (float v) override                 { value = v >= 0.5f ? 1.0f : 0.0f; }
+    float getDefaultValue() const override           { return defaultVal; }
+    int getNumSteps() const override                 { return 2; }
+    bool isDiscrete() const override                 { return true; }
+    bool isBoolean() const override                  { return true; }
+    juce::String getText (float v, int) const override { return v >= 0.5f ? "On" : "Off"; }
+    float getValueForText (const juce::String& t) const override
+    {
+        const auto s = t.trim().toLowerCase();
+        return (s == "on" || s == "1" || s == "true" || s == "yes") ? 1.0f : 0.0f;
+    }
+    const juce::NormalisableRange<float>& getNormalisableRange() const override { return range; }
+    bool get() const noexcept { return value.load() >= 0.5f; }
+
+private:
+    std::atomic<float> value;
+    const float defaultVal;
+    const juce::NormalisableRange<float> range { 0.0f, 1.0f, 1.0f };
+};
+
 inline juce::String formatDb (float v, int)          { return juce::String (v, std::abs (v) < 10.0f ? 1 : 0) + " dB"; }
 inline juce::String formatMs (float v, int)
 {
@@ -68,7 +97,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     using namespace juce;
     using F = AudioParameterFloat;
     using C = AudioParameterChoice;
-    using B = AudioParameterBool;
+    using B = BoolParam;
     using A = AudioParameterFloatAttributes;
 
     std::vector<std::unique_ptr<RangedAudioParameter>> p;

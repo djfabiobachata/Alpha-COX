@@ -75,7 +75,7 @@ private:
     void pushHistory (float inPk, float outPk, float gr);
     void delayOnly (juce::AudioBuffer<float>& buffer, int start, int num);
 
-    juce::AudioParameterBool* bypassParam = nullptr;
+    alphacox::BoolParam* bypassParam = nullptr;
 
     struct P
     {
