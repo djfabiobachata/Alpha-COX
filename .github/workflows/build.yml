@@ -1,0 +1,192 @@
+name: Build & Release
+
+# - Ogni push su main compila e valida il plugin su macOS, Windows e Linux.
+# - Se la versione nel file VERSION non ha ancora un tag, viene creata
+#   automaticamente la release "vX.Y.Z" con installer Mac (.pkg) e Windows (.exe).
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-14
+          - name: Windows
+            os: windows-2022
+          - name: Linux
+            os: ubuntu-22.04
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        shell: bash
+        run: echo "VERSION=$(tr -d ' \r\n' < VERSION)" >> "$GITHUB_ENV"
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev libfreetype6-dev libfontconfig1-dev libgl1-mesa-dev xvfb
+
+      - name: Configure (macOS - universal arm64 + x86_64)
+        if: runner.os == 'macOS'
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: DSP unit tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Set artefact paths
+        shell: bash
+        run: |
+          ART="build/AlphaCOX_artefacts/Release"
+          echo "ART=$ART" >> "$GITHUB_ENV"
+          echo "VST3_PATH=$ART/VST3/Alpha COX.vst3" >> "$GITHUB_ENV"
+
+      - name: Ad-hoc codesign (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          codesign --force --deep --sign - "$ART/VST3/Alpha COX.vst3"
+          codesign --force --deep --sign - "$ART/AU/Alpha COX.component"
+          codesign --force --deep --sign - "$ART/Standalone/Alpha COX.app"
+          lipo -info "$ART/VST3/Alpha COX.vst3/Contents/MacOS/Alpha COX"
+
+      - name: Validate with pluginval
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            macOS)   curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+                     unzip -q pv.zip; PV="pluginval.app/Contents/MacOS/pluginval"; RUN="" ;;
+            Windows) curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
+                     7z x -y pv.zip > /dev/null; PV="./pluginval.exe"; RUN="" ;;
+            Linux)   curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+                     unzip -q pv.zip; chmod +x pluginval; PV="./pluginval"; RUN="xvfb-run -a" ;;
+          esac
+          $RUN $PV --strictness-level 8 --validate-in-process --timeout-ms 900000 --output-dir pluginval-logs --validate "$VST3_PATH"
+
+      - name: Validate Audio Unit with auval (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$ART/AU/Alpha COX.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 2
+          auval -a | grep -i "AlCx" || true
+          auval -strict -v aufx AlCx Alph
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: bash scripts/package_macos.sh "$ART" "$VERSION" dist
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/package_windows.ps1 -Art "${{ env.ART }}" -Version "${{ env.VERSION }}" -Out dist
+
+      - name: Upload packages
+        if: runner.os != 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Alpha-COX-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Upload pluginval logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pluginval-logs-${{ matrix.name }}
+          path: pluginval-logs
+          if-no-files-found: ignore
+
+  release:
+    name: Release
+    needs: build
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Decide whether to release
+        id: check
+        shell: bash
+        run: |
+          VERSION=$(tr -d ' \r\n' < VERSION)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_REF" == refs/heads/main ]] && ! git rev-parse -q --verify "refs/tags/v$VERSION" > /dev/null; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "La release v$VERSION esiste gia': aggiorna il file VERSION per pubblicarne una nuova."
+          fi
+
+      - name: Download packages
+        if: steps.check.outputs.release == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: Alpha-COX-*
+          path: release
+          merge-multiple: true
+
+      - name: Publish GitHub release
+        if: steps.check.outputs.release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.check.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Alpha COX v${{ steps.check.outputs.version }}
+          generate_release_notes: true
+          make_latest: true
+          body: |
+            ## Alpha COX v${{ steps.check.outputs.version }}
+
+            Compressore professionale VST3 / AU / Standalone per macOS (Apple Silicon + Intel) e Windows (64 bit).
+
+            ### Download
+            | Sistema | File consigliato |
+            |---|---|
+            | **macOS** | `Alpha-COX-${{ steps.check.outputs.version }}-macOS.pkg` (installa VST3, AU e app) |
+            | **Windows** | `Alpha-COX-${{ steps.check.outputs.version }}-Windows-Setup.exe` (installa VST3 e app) |
+
+            Le versioni `.zip` contengono gli stessi file per l'installazione manuale.
+
+            ### Primo avvio su Mac
+            Il pacchetto non e' firmato da Apple: fai **clic destro sul .pkg → Apri**, oppure vai in
+            *Impostazioni di Sistema → Privacy e sicurezza → Apri comunque*.
+
+            ### Primo avvio su Windows
+            Se compare SmartScreen: **Ulteriori informazioni → Esegui comunque**.
+          files: release/*

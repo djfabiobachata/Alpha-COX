@@ -1,0 +1,505 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include "Presets.h"
+
+using namespace alphacox;
+
+//==============================================================================
+AlphaCoxAudioProcessor::AlphaCoxAudioProcessor()
+    : AudioProcessor (BusesProperties()
+                          .withInput  ("Input",     juce::AudioChannelSet::stereo(), true)
+                          .withOutput ("Output",    juce::AudioChannelSet::stereo(), true)
+                          .withInput  ("Sidechain", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "AlphaCOX", createParameterLayout())
+{
+    auto get = [this] (const char* id) { return apvts.getRawParameterValue (id); };
+
+    p.inputGain   = get (ids::inputGain);
+    p.threshold   = get (ids::threshold);
+    p.ratio       = get (ids::ratio);
+    p.knee        = get (ids::knee);
+    p.range       = get (ids::range);
+    p.attack      = get (ids::attack);
+    p.release     = get (ids::release);
+    p.autoRelease = get (ids::autoRelease);
+    p.hold        = get (ids::hold);
+    p.lookahead   = get (ids::lookahead);
+    p.style       = get (ids::style);
+    p.character   = get (ids::character);
+    p.drive       = get (ids::drive);
+    p.scExternal  = get (ids::scExternal);
+    p.scHighpass  = get (ids::scHighpass);
+    p.scLowpass   = get (ids::scLowpass);
+    p.scBellFreq  = get (ids::scBellFreq);
+    p.scBellGain  = get (ids::scBellGain);
+    p.scListen    = get (ids::scListen);
+    p.stereoLink  = get (ids::stereoLink);
+    p.midSide     = get (ids::midSide);
+    p.oversampling = get (ids::oversampling);
+    p.autoGain    = get (ids::autoGain);
+    p.outputGain  = get (ids::outputGain);
+    p.mix         = get (ids::mix);
+
+    bypassParam = dynamic_cast<juce::AudioParameterBool*> (apvts.getParameter (ids::bypass));
+    jassert (bypassParam != nullptr);
+}
+
+//==============================================================================
+bool AlphaCoxAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto in  = layouts.getMainInputChannelSet();
+    const auto out = layouts.getMainOutputChannelSet();
+
+    if (in != out)
+        return false;
+
+    if (out != juce::AudioChannelSet::mono() && out != juce::AudioChannelSet::stereo())
+        return false;
+
+    if (layouts.inputBuses.size() > 1)
+    {
+        const auto sc = layouts.getChannelSet (true, 1);
+        if (! sc.isDisabled() && sc != juce::AudioChannelSet::mono() && sc != juce::AudioChannelSet::stereo())
+            return false;
+    }
+
+    return true;
+}
+
+//==============================================================================
+void AlphaCoxAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    baseRate = sampleRate > 0.0 ? sampleRate : 44100.0;
+    maxBlock = juce::jmax (32, samplesPerBlock);
+
+    for (int i = 0; i < 3; ++i)
+    {
+        using OS = juce::dsp::Oversampling<float>;
+        osMain[i] = std::make_unique<OS> (2, (size_t) i, OS::filterHalfBandFIREquiripple, true, true);
+        osSc[i]   = std::make_unique<OS> (2, (size_t) i, OS::filterHalfBandFIREquiripple, true, true);
+        osMain[i]->initProcessing ((size_t) maxBlock);
+        osSc[i]->initProcessing ((size_t) maxBlock);
+    }
+
+    engine.prepare (baseRate * 4.0, 20.0f);
+
+    scBuffer.setSize (2, maxBlock, false, true, false);
+    dryBuffer.setSize (2, maxBlock, false, true, false);
+    grBuffer.setSize (1, maxBlock * 4, false, true, false);
+
+    const int maxOsLatency = (int) std::ceil (osMain[2]->getLatencyInSamples());
+    const int maxLatency = (int) std::ceil (baseRate * 0.020) + maxOsLatency + 8;
+    dryDelay.setSize (2, maxLatency + 1, false, true, false);
+    dryDelay.clear();
+    dryWritePos = 0;
+
+    inGainSm.reset (baseRate, 0.03);
+    outGainSm.reset (baseRate, 0.03);
+    mixSm.reset (baseRate, 0.03);
+    inGainSm.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (p.inputGain->load()));
+    outGainSm.setCurrentAndTargetValue (1.0f);
+    mixSm.setCurrentAndTargetValue (p.mix->load() * 0.01f);
+
+    samplesPerFrame = juce::jmax (16, (int) (baseRate * 0.01));
+    frameCounter = 0;
+    accIn = accOut = accGr = 0.0f;
+
+    osIndex = -1;
+    lookaheadBaseSamples = -1;
+    updateLatency (true);
+    updateEngineSettings();
+    engine.reset();
+}
+
+//==============================================================================
+void AlphaCoxAudioProcessor::updateLatency (bool force)
+{
+    const int newOs = juce::jlimit (0, 2, (int) p.oversampling->load());
+    const int newLa = juce::roundToInt (juce::jlimit (0.0f, 20.0f, p.lookahead->load()) * baseRate * 0.001);
+
+    if (! force && newOs == osIndex && newLa == lookaheadBaseSamples)
+        return;
+
+    if (newOs != osIndex)
+    {
+        osIndex = newOs;
+        osMain[osIndex]->reset();
+        osSc[osIndex]->reset();
+        engine.setSampleRate (baseRate * (double) (1 << osIndex));
+        engine.reset();
+    }
+
+    lookaheadBaseSamples = newLa;
+    engine.setLookaheadSamples (newLa << osIndex);
+
+    totalLatency = newLa + juce::roundToInt (osMain[osIndex]->getLatencyInSamples());
+    totalLatency = juce::jlimit (0, dryDelay.getNumSamples() - 1, totalLatency);
+    latencyReport = totalLatency;
+    setLatencySamples (totalLatency);
+}
+
+void AlphaCoxAudioProcessor::updateEngineSettings()
+{
+    CompressorSettings s;
+    s.thresholdDb  = p.threshold->load();
+    s.ratio        = p.ratio->load();
+    s.kneeDb       = p.knee->load();
+    s.rangeDb      = p.range->load();
+    s.attackMs     = p.attack->load();
+    s.releaseMs    = p.release->load();
+    s.holdMs       = p.hold->load();
+    s.autoRelease  = p.autoRelease->load() > 0.5f;
+    s.style        = (Style) juce::jlimit (0, (int) Style::NumStyles - 1, (int) p.style->load());
+    s.character    = (Character) juce::jlimit (0, 2, (int) p.character->load());
+    s.drive        = p.drive->load() * 0.01f;
+    s.stereoLink   = p.stereoLink->load() * 0.01f;
+    s.scHighpassHz = p.scHighpass->load();
+    s.scLowpassHz  = p.scLowpass->load();
+    s.scBellHz     = p.scBellFreq->load();
+    s.scBellGainDb = p.scBellGain->load();
+    s.scListen     = p.scListen->load() > 0.5f;
+    engine.setSettings (s);
+}
+
+float AlphaCoxAudioProcessor::computeAutoGainDb() const
+{
+    const auto style = (Style) juce::jlimit (0, (int) Style::NumStyles - 1, (int) p.style->load());
+    const float knee = CompressorEngine::effectiveKnee (style, p.knee->load());
+    float g0 = CompressorEngine::staticGainDb (0.0f, p.threshold->load(), p.ratio->load(), knee);
+    g0 = juce::jmax (g0, -p.range->load());
+    return -0.5f * g0;
+}
+
+//==============================================================================
+void AlphaCoxAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+
+    const int numSamples = buffer.getNumSamples();
+    if (numSamples == 0)
+        return;
+
+    // canali di uscita senza ingresso corrispondente -> silenzio
+    for (int ch = getMainBusNumInputChannels(); ch < getMainBusNumOutputChannels(); ++ch)
+        buffer.clear (ch, 0, numSamples);
+
+    updateLatency (false);
+
+    if (bypassParam != nullptr && bypassParam->get())
+    {
+        delayOnly (buffer, 0, numSamples);
+        return;
+    }
+
+    for (int start = 0; start < numSamples; start += maxBlock)
+        processChunk (buffer, start, juce::jmin (maxBlock, numSamples - start));
+}
+
+void AlphaCoxAudioProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+    updateLatency (false);
+    delayOnly (buffer, 0, buffer.getNumSamples());
+}
+
+void AlphaCoxAudioProcessor::delayOnly (juce::AudioBuffer<float>& buffer, int start, int num)
+{
+    auto mainBus = getBusBuffer (buffer, true, 0);
+    const int nCh = juce::jmin (2, mainBus.getNumChannels());
+    const int len = dryDelay.getNumSamples();
+    if (nCh == 0 || len <= 0)
+        return;
+
+    float pk[2] { 0.0f, 0.0f };
+    int w = dryWritePos;
+
+    for (int c = 0; c < nCh; ++c)
+    {
+        auto* x = mainBus.getWritePointer (c, start);
+        auto* d = dryDelay.getWritePointer (c);
+        w = dryWritePos;
+
+        for (int i = 0; i < num; ++i)
+        {
+            d[w] = x[i];
+            int r = w - totalLatency;
+            if (r < 0) r += len;
+            x[i] = d[r];
+            pk[c] = juce::jmax (pk[c], std::abs (x[i]));
+            if (++w >= len) w = 0;
+        }
+    }
+    dryWritePos = w;
+
+    for (int c = 0; c < 2; ++c)
+    {
+        const float v = pk[nCh == 1 ? 0 : c];
+        inLevel[c] = juce::jmax (v, inLevel[c].load() * 0.9f);
+        outLevel[c] = juce::jmax (v, outLevel[c].load() * 0.9f);
+    }
+    currentGrDb = 0.0f;
+}
+
+//==============================================================================
+void AlphaCoxAudioProcessor::processChunk (juce::AudioBuffer<float>& buffer, int start, int num)
+{
+    auto mainBus = getBusBuffer (buffer, true, 0);
+    const int nCh = juce::jmin (2, mainBus.getNumChannels());
+    if (nCh == 0)
+        return;
+
+    float* ch[2] = { mainBus.getWritePointer (0, start), mainBus.getWritePointer (nCh > 1 ? 1 : 0, start) };
+
+    updateEngineSettings();
+
+    // --- input gain + meter ingresso --------------------------------------------
+    inGainSm.setTargetValue (juce::Decibels::decibelsToGain (p.inputGain->load()));
+    float inPk[2] { 0.0f, 0.0f };
+    for (int i = 0; i < num; ++i)
+    {
+        const float g = inGainSm.getNextValue();
+        for (int c = 0; c < nCh; ++c)
+        {
+            ch[c][i] *= g;
+            inPk[c] = juce::jmax (inPk[c], std::abs (ch[c][i]));
+        }
+    }
+
+    // --- percorso dry ritardato (allineato alla latenza) ----------------------------
+    {
+        const int len = dryDelay.getNumSamples();
+        int w = dryWritePos;
+        for (int c = 0; c < nCh; ++c)
+        {
+            auto* d = dryDelay.getWritePointer (c);
+            auto* dry = dryBuffer.getWritePointer (c);
+            w = dryWritePos;
+            for (int i = 0; i < num; ++i)
+            {
+                d[w] = ch[c][i];
+                int r = w - totalLatency;
+                if (r < 0) r += len;
+                dry[i] = d[r];
+                if (++w >= len) w = 0;
+            }
+        }
+        dryWritePos = w;
+    }
+
+    // --- sidechain ----------------------------------------------------------------
+    const bool wantExternal = p.scExternal->load() > 0.5f;
+    const bool hasScBus = getBusCount (true) > 1 && getBus (true, 1) != nullptr
+                          && getBus (true, 1)->isEnabled() && getChannelCountOfBus (true, 1) > 0;
+    sidechainConnected = hasScBus;
+
+    if (wantExternal && hasScBus)
+    {
+        auto scBus = getBusBuffer (buffer, true, 1);
+        const int nSc = scBus.getNumChannels();
+        if (nCh == 1 && nSc >= 2)
+        {
+            auto* l = scBus.getReadPointer (0, start);
+            auto* r = scBus.getReadPointer (1, start);
+            auto* o = scBuffer.getWritePointer (0);
+            for (int i = 0; i < num; ++i)
+                o[i] = 0.5f * (l[i] + r[i]);
+        }
+        else
+        {
+            for (int c = 0; c < nCh; ++c)
+                scBuffer.copyFrom (c, 0, scBus, juce::jmin (c, nSc - 1), start, num);
+        }
+    }
+    else
+    {
+        for (int c = 0; c < nCh; ++c)
+            scBuffer.copyFrom (c, 0, ch[c], num);
+    }
+
+    // --- Mid/Side encode ------------------------------------------------------------
+    const bool midSide = nCh == 2 && p.midSide->load() > 0.5f;
+    auto encodeMs = [num] (float* l, float* r)
+    {
+        for (int i = 0; i < num; ++i)
+        {
+            const float m = 0.5f * (l[i] + r[i]);
+            const float s = 0.5f * (l[i] - r[i]);
+            l[i] = m; r[i] = s;
+        }
+    };
+
+    if (midSide)
+    {
+        encodeMs (ch[0], ch[1]);
+        encodeMs (scBuffer.getWritePointer (0), scBuffer.getWritePointer (1));
+    }
+
+    // --- oversampling + compressione ----------------------------------------------------
+    juce::dsp::AudioBlock<float> mainBlock (ch, (size_t) nCh, (size_t) num);
+    juce::dsp::AudioBlock<float> scBlock (scBuffer.getArrayOfWritePointers(), (size_t) nCh, (size_t) num);
+
+    auto upMain = osMain[osIndex]->processSamplesUp (mainBlock);
+    auto upSc   = osSc[osIndex]->processSamplesUp (scBlock);
+
+    const int upN = (int) upMain.getNumSamples();
+    float* upMainPtr[2] = { upMain.getChannelPointer (0), upMain.getChannelPointer (nCh > 1 ? 1 : 0) };
+    float* upScPtr[2]   = { upSc.getChannelPointer (0),   upSc.getChannelPointer (nCh > 1 ? 1 : 0) };
+    float* gr = grBuffer.getWritePointer (0);
+
+    engine.process (upMainPtr, upScPtr, nCh, upN, gr);
+
+    osMain[osIndex]->processSamplesDown (mainBlock);
+
+    // --- Mid/Side decode --------------------------------------------------------------
+    if (midSide)
+    {
+        for (int i = 0; i < num; ++i)
+        {
+            const float m = ch[0][i], s = ch[1][i];
+            ch[0][i] = m + s;
+            ch[1][i] = m - s;
+        }
+    }
+
+    // --- output gain, auto gain, mix -----------------------------------------------------
+    const bool listen = p.scListen->load() > 0.5f;
+    float outDb = p.outputGain->load();
+    if (! listen && p.autoGain->load() > 0.5f)
+        outDb += computeAutoGainDb();
+
+    outGainSm.setTargetValue (listen ? 1.0f : juce::Decibels::decibelsToGain (outDb));
+    mixSm.setTargetValue (listen ? 1.0f : p.mix->load() * 0.01f);
+
+    const int factor = 1 << osIndex;
+    float outPk[2] { 0.0f, 0.0f };
+    float minGr = 0.0f;
+
+    for (int i = 0; i < num; ++i)
+    {
+        const float g = outGainSm.getNextValue();
+        const float m = mixSm.getNextValue();
+
+        float sIn = 0.0f, sOut = 0.0f;
+        for (int c = 0; c < nCh; ++c)
+        {
+            const float dry = dryBuffer.getSample (c, i);
+            const float y = dry * (1.0f - m) + ch[c][i] * g * m;
+            ch[c][i] = y;
+            outPk[c] = juce::jmax (outPk[c], std::abs (y));
+            sIn = juce::jmax (sIn, std::abs (dry));
+            sOut = juce::jmax (sOut, std::abs (y));
+        }
+
+        float sGr = 0.0f;
+        for (int k = 0; k < factor; ++k)
+            sGr = juce::jmin (sGr, gr[i * factor + k]);
+        minGr = juce::jmin (minGr, sGr);
+
+        accIn = juce::jmax (accIn, sIn);
+        accOut = juce::jmax (accOut, sOut);
+        accGr = juce::jmin (accGr, sGr);
+
+        if (++frameCounter >= samplesPerFrame)
+        {
+            pushHistory (accIn, accOut, accGr);
+            frameCounter = 0;
+            accIn = accOut = accGr = 0.0f;
+        }
+    }
+
+    // --- meter -------------------------------------------------------------------------
+    for (int c = 0; c < 2; ++c)
+    {
+        const int src = nCh == 1 ? 0 : c;
+        inLevel[c]  = juce::jmax (inPk[src],  inLevel[c].load());
+        outLevel[c] = juce::jmax (outPk[src], outLevel[c].load());
+    }
+    currentGrDb = juce::jmin (minGr, currentGrDb.load());
+}
+
+//==============================================================================
+void AlphaCoxAudioProcessor::pushHistory (float inPk, float outPk, float gr)
+{
+    const auto scope = historyFifo.write (1);
+    if (scope.blockSize1 > 0)
+        historyData[(size_t) scope.startIndex1] = { inPk, outPk, gr };
+    else if (scope.blockSize2 > 0)
+        historyData[(size_t) scope.startIndex2] = { inPk, outPk, gr };
+}
+
+int AlphaCoxAudioProcessor::readHistory (HistoryFrame* dest, int maxFrames)
+{
+    const auto scope = historyFifo.read (juce::jmin (maxFrames, historyFifo.getNumReady()));
+    int n = 0;
+    for (int i = 0; i < scope.blockSize1; ++i) dest[n++] = historyData[(size_t) (scope.startIndex1 + i)];
+    for (int i = 0; i < scope.blockSize2; ++i) dest[n++] = historyData[(size_t) (scope.startIndex2 + i)];
+    return n;
+}
+
+//==============================================================================
+int AlphaCoxAudioProcessor::getNumPrograms()
+{
+    return (int) getFactoryPresets().size();
+}
+
+const juce::String AlphaCoxAudioProcessor::getProgramName (int index)
+{
+    const auto& presets = getFactoryPresets();
+    if (juce::isPositiveAndBelow (index, (int) presets.size()))
+        return presets[(size_t) index].name;
+    return {};
+}
+
+void AlphaCoxAudioProcessor::setCurrentProgram (int index)
+{
+    const auto& presets = getFactoryPresets();
+    if (! juce::isPositiveAndBelow (index, (int) presets.size()))
+        return;
+
+    currentProgram = index;
+
+    for (auto* param : getParameters())
+    {
+        if (param == bypassParam)
+            continue;
+        param->setValueNotifyingHost (param->getDefaultValue());
+    }
+
+    for (const auto& [id, value] : presets[(size_t) index].values)
+        if (auto* param = apvts.getParameter (id))
+            param->setValueNotifyingHost (param->convertTo0to1 (value));
+}
+
+//==============================================================================
+void AlphaCoxAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    auto state = apvts.copyState();
+    state.setProperty ("program", currentProgram, nullptr);
+    state.setProperty ("version", JucePlugin_VersionString, nullptr);
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void AlphaCoxAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    if (auto xml = getXmlFromBinary (data, sizeInBytes))
+    {
+        if (xml->hasTagName (apvts.state.getType()))
+        {
+            auto tree = juce::ValueTree::fromXml (*xml);
+            currentProgram = (int) tree.getProperty ("program", 0);
+            apvts.replaceState (tree);
+        }
+    }
+}
+
+//==============================================================================
+juce::AudioProcessorEditor* AlphaCoxAudioProcessor::createEditor()
+{
+    return new AlphaCoxAudioProcessorEditor (*this);
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new AlphaCoxAudioProcessor();
+}
