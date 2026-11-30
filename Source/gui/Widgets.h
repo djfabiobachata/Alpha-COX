@@ -69,6 +69,16 @@ private:
 };
 
 //==============================================================================
+/** Child component whose drawing is cached in an image (re-rendered only on repaint()). */
+class StaticLayer final : public juce::Component
+{
+public:
+    StaticLayer() { setBufferedToImage (true); setInterceptsMouseClicks (false, false); }
+    void paint (juce::Graphics& g) override { if (painter) painter (g); }
+    std::function<void (juce::Graphics&)> painter;
+};
+
+//==============================================================================
 /** Main display: in/out level history + gain reduction, draggable threshold. */
 class HistoryDisplay final : public juce::Component,
                              public juce::SettableTooltipClient
@@ -77,7 +87,7 @@ public:
     explicit HistoryDisplay (AlphaCoxAudioProcessor& p);
 
     void push (const HistoryFrame* frames, int num);
-    void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
 
     void mouseDown (const juce::MouseEvent&) override;
@@ -93,6 +103,9 @@ private:
     float yToDb (float y) const noexcept;
     float grToY (float gr) const noexcept;
     bool nearThreshold (float y) const noexcept;
+    void paintStatic (juce::Graphics&);
+
+    StaticLayer staticLayer;
 
     AlphaCoxAudioProcessor& proc;
     juce::RangedAudioParameter* thresholdParam = nullptr;
@@ -112,12 +125,26 @@ private:
 class TransferDisplay final : public juce::Component
 {
 public:
-    explicit TransferDisplay (AlphaCoxAudioProcessor& p) : proc (p) {}
-    void setInputLevel (float db) { inputDb = db; }
-    void paint (juce::Graphics&) override;
+    explicit TransferDisplay (AlphaCoxAudioProcessor& p);
+    /** Called by the editor timer: repaints only what actually changed. */
+    void refresh (float inputDb);
+    void resized() override;
+    void paintOverChildren (juce::Graphics&) override;
 
 private:
+    struct Curve
+    {
+        float thr = 1000.0f, ratio = 0.0f, knee = 0.0f, range = 0.0f;
+        float out (float in) const noexcept;
+    };
+
+    Curve readCurve() const;
+    void paintStatic (juce::Graphics&);
+
     AlphaCoxAudioProcessor& proc;
+    StaticLayer staticLayer;
+    Curve curve;
+    juce::Rectangle<float> plot;
     float inputDb = -100.0f;
 };
 
@@ -126,28 +153,52 @@ private:
 class GainReductionMeter final : public juce::Component
 {
 public:
+    GainReductionMeter();
     void setGainReduction (float grDb);
-    void paint (juce::Graphics&) override;
+    void resized() override;
+    void paintOverChildren (juce::Graphics&) override;
 
 private:
     static float grToPos (float gr);
+    void paintFace (juce::Graphics&);
+
+    struct Geometry
+    {
+        juce::Rectangle<float> face;
+        juce::Point<float> pivot;
+        float h = 0.0f, R = 0.0f;
+        static constexpr float maxA = 0.66f;
+        float angleFor (float pos) const noexcept { return -maxA + pos * 2.0f * maxA; }
+        juce::Point<float> pt (float a, float r) const noexcept { return { pivot.x + std::sin (a) * r, pivot.y - std::cos (a) * r }; }
+    } geo;
+
+    StaticLayer face;
     float needlePos = 1.0f;
-    float peakGr = 0.0f;
 };
 
 //==============================================================================
-/** Vertical LED bars: IN L/R - GR - OUT L/R. */
+/** Vertical LED bars: IN L/R - GR - OUT L/R. Unlit segments are cached; only lit
+    segments are drawn, and only when the visible state changes. */
 class LevelMeters final : public juce::Component
 {
 public:
+    LevelMeters();
     void setLevels (float inL, float inR, float gr, float outL, float outR);
-    void paint (juce::Graphics&) override;
+    void resized() override;
+    void paintOverChildren (juce::Graphics&) override;
 
 private:
-    void drawBar (juce::Graphics& g, juce::Rectangle<float> r, float db, bool gr);
+    void paintStatic (juce::Graphics&);
+    juce::Rectangle<float> barRect (int i) const;
+    int numSegments() const;
+
+    StaticLayer staticLayer;
     float levels[5] { -100.0f, -100.0f, 0.0f, -100.0f, -100.0f };
     float peaks[5]  { -100.0f, -100.0f, 0.0f, -100.0f, -100.0f };
     int peakHold[5] {};
+    int litShown[5] {}, peakShown[5] {};
+    juce::Rectangle<float> bars;
+    float xs[5] {}, bw = 8.0f;
 };
 
 //==============================================================================

@@ -75,17 +75,27 @@ void AlphaCoxAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     for (int i = 0; i < 3; ++i)
     {
         using OS = juce::dsp::Oversampling<float>;
-        osMain[i] = std::make_unique<OS> (2, (size_t) i, OS::filterHalfBandFIREquiripple, true, true);
-        osSc[i]   = std::make_unique<OS> (2, (size_t) i, OS::filterHalfBandFIREquiripple, true, true);
+        osMain[i] = std::make_unique<OS> (2, (size_t) i, OS::filterHalfBandFIREquiripple, false, true);
         osMain[i]->initProcessing ((size_t) maxBlock);
-        osSc[i]->initProcessing ((size_t) maxBlock);
     }
 
-    engine.prepare (baseRate * 4.0, 20.0f);
+    // The gain computer always runs at the base rate; only the audio path is oversampled.
+    engine.prepare (baseRate, 20.0f);
+    engine.setSampleRate (baseRate);
 
     scBuffer.setSize (2, maxBlock, false, true, false);
     dryBuffer.setSize (2, maxBlock, false, true, false);
-    grBuffer.setSize (1, maxBlock * 4, false, true, false);
+    grBuffer.setSize (1, maxBlock, false, true, false);
+    gainBuffer.setSize (2, maxBlock, false, true, false);
+    gainDelay.setSize (2, gainDelayLength, false, true, false);
+    gainDelay.clear();
+    for (int c = 0; c < 2; ++c)
+    {
+        for (int i = 0; i < gainDelayLength; ++i)
+            gainDelay.setSample (c, i, 1.0f);
+        prevGain[c] = 1.0f;
+    }
+    gainDelayPos = 0;
 
     const int maxOsLatency = (int) std::ceil (osMain[2]->getLatencyInSamples());
     const int maxLatency = (int) std::ceil (baseRate * 0.020) + maxOsLatency + 8;
@@ -124,15 +134,16 @@ void AlphaCoxAudioProcessor::updateLatency (bool force)
     {
         osIndex = newOs;
         osMain[osIndex]->reset();
-        osSc[osIndex]->reset();
-        engine.setSampleRate (baseRate * (double) (1 << osIndex));
-        engine.reset();
+        osSaturator.prepare (baseRate * (double) (1 << osIndex));
     }
 
     lookaheadBaseSamples = newLa;
-    engine.setLookaheadSamples (newLa << osIndex);
+    engine.setLookaheadSamples (newLa);
 
-    totalLatency = newLa + juce::roundToInt (osMain[osIndex]->getLatencyInSamples());
+    const int osLatency = juce::roundToInt (osMain[osIndex]->getLatencyInSamples());
+    // the gain curve is delayed by the up-sampling filter latency (about half of the total)
+    gainDelaySamples = juce::jlimit (0, gainDelayLength - 1, osLatency / 2);
+    totalLatency = newLa + osLatency;
     totalLatency = juce::jlimit (0, dryDelay.getNumSamples() - 1, totalLatency);
     latencyReport = totalLatency;
     setLatencySamples (totalLatency);
@@ -334,21 +345,75 @@ void AlphaCoxAudioProcessor::processChunk (juce::AudioBuffer<float>& buffer, int
         encodeMs (scBuffer.getWritePointer (0), scBuffer.getWritePointer (1));
     }
 
-    // --- oversampling + compressione ----------------------------------------------------
-    juce::dsp::AudioBlock<float> mainBlock (ch, (size_t) nCh, (size_t) num);
-    juce::dsp::AudioBlock<float> scBlock (scBuffer.getArrayOfWritePointers(), (size_t) nCh, (size_t) num);
-
-    auto upMain = osMain[osIndex]->processSamplesUp (mainBlock);
-    auto upSc   = osSc[osIndex]->processSamplesUp (scBlock);
-
-    const int upN = (int) upMain.getNumSamples();
-    float* upMainPtr[2] = { upMain.getChannelPointer (0), upMain.getChannelPointer (nCh > 1 ? 1 : 0) };
-    float* upScPtr[2]   = { upSc.getChannelPointer (0),   upSc.getChannelPointer (nCh > 1 ? 1 : 0) };
+    // --- compression --------------------------------------------------------------------
+    // The detector / gain computer runs at the base rate (cheap). With oversampling on, only the
+    // audio is up-sampled: the gain curve is interpolated and applied (with the saturation) at
+    // the higher rate, then the audio is down-sampled again.
     float* gr = grBuffer.getWritePointer (0);
+    float* scPtr[2] = { scBuffer.getWritePointer (0), scBuffer.getWritePointer (nCh > 1 ? 1 : 0) };
 
-    engine.process (upMainPtr, upScPtr, nCh, upN, gr);
+    if (osIndex == 0)
+    {
+        engine.process (ch, scPtr, nCh, num, gr);
+    }
+    else
+    {
+        float* gainPtr[2] = { gainBuffer.getWritePointer (0), gainBuffer.getWritePointer (1) };
+        engine.process (ch, scPtr, nCh, num, gr, gainPtr);
 
-    osMain[osIndex]->processSamplesDown (mainBlock);
+        // align the gain curve with the up-sampled audio
+        const int len = gainDelay.getNumSamples();
+        int w = gainDelayPos;
+        for (int c = 0; c < nCh; ++c)
+        {
+            auto* d = gainDelay.getWritePointer (c);
+            w = gainDelayPos;
+            for (int i = 0; i < num; ++i)
+            {
+                d[w] = gainPtr[c][i];
+                int r = w - gainDelaySamples;
+                if (r < 0) r += len;
+                gainPtr[c][i] = d[r];
+                if (++w >= len) w = 0;
+            }
+        }
+        gainDelayPos = w;
+
+        juce::dsp::AudioBlock<float> mainBlock (ch, (size_t) nCh, (size_t) num);
+        auto up = osMain[osIndex]->processSamplesUp (mainBlock);
+
+        const int factor = 1 << osIndex;
+        const float invF = 1.0f / (float) factor;
+        const auto character = (Character) juce::jlimit (0, 2, (int) p.character->load());
+        const float drive = p.drive->load() * 0.01f;
+        const bool saturate = p.scListen->load() < 0.5f && Saturator::isActive (character, drive);
+
+        for (int c = 0; c < nCh; ++c)
+        {
+            float* x = up.getChannelPointer ((size_t) c);
+            const float* gc = gainPtr[c];
+            float g0 = prevGain[c];
+
+            for (int i = 0; i < num; ++i)
+            {
+                const float g1 = gc[i];
+                const float step = (g1 - g0) * invF;
+                float g = g0;
+                for (int k = 0; k < factor; ++k)
+                {
+                    g += step;
+                    float y = x[i * factor + k] * g;
+                    if (saturate)
+                        y = osSaturator.process (y, c, character, drive);
+                    x[i * factor + k] = y;
+                }
+                g0 = g1;
+            }
+            prevGain[c] = g0;
+        }
+
+        osMain[osIndex]->processSamplesDown (mainBlock);
+    }
 
     // --- Mid/Side decode --------------------------------------------------------------
     if (midSide)
@@ -370,7 +435,6 @@ void AlphaCoxAudioProcessor::processChunk (juce::AudioBuffer<float>& buffer, int
     outGainSm.setTargetValue (listen ? 1.0f : juce::Decibels::decibelsToGain (outDb));
     mixSm.setTargetValue (listen ? 1.0f : p.mix->load() * 0.01f);
 
-    const int factor = 1 << osIndex;
     float outPk[2] { 0.0f, 0.0f };
     float minGr = 0.0f;
 
@@ -390,9 +454,7 @@ void AlphaCoxAudioProcessor::processChunk (juce::AudioBuffer<float>& buffer, int
             sOut = juce::jmax (sOut, std::abs (y));
         }
 
-        float sGr = 0.0f;
-        for (int k = 0; k < factor; ++k)
-            sGr = juce::jmin (sGr, gr[i * factor + k]);
+        const float sGr = gr[i];
         minGr = juce::jmin (minGr, sGr);
 
         accIn = juce::jmax (accIn, sIn);

@@ -90,6 +90,7 @@ private:
     std::vector<HistoryFrame> historyScratch;
     int tickCount = 0;
     int lastStyle = -1;
+    float lastThreshold = 1000.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AlphaCoxAudioProcessorEditor)
 };

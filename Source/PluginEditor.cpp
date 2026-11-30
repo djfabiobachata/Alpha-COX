@@ -194,7 +194,7 @@ AlphaCoxAudioProcessorEditor::AlphaCoxAudioProcessorEditor (AlphaCoxAudioProcess
     const int w = jlimit (baseWidth / 2, baseWidth * 2, savedWidth);
     setSize (w, roundToInt ((float) w * (float) baseHeight / (float) baseWidth));
 
-    startTimerHz (60);
+    startTimerHz (30); // 30 fps is smooth for meters and keeps the GUI light
 }
 
 AlphaCoxAudioProcessorEditor::~AlphaCoxAudioProcessorEditor()
@@ -294,9 +294,13 @@ void AlphaCoxAudioProcessorEditor::timerCallback()
     ++tickCount;
 
     const int n = proc.readHistory (historyScratch.data(), (int) historyScratch.size());
-    if (n > 0)
+    const float thr = proc.apvts.getRawParameterValue (ids::threshold)->load();
+    if (n > 0 || thr != lastThreshold)
+    {
+        lastThreshold = thr;
         history.push (historyScratch.data(), n);
-    history.repaint();
+        history.repaint();
+    }
 
     const float inL = proc.inLevel[0].exchange (0.0f), inR = proc.inLevel[1].exchange (0.0f);
     const float outL = proc.outLevel[0].exchange (0.0f), outR = proc.outLevel[1].exchange (0.0f);
@@ -304,11 +308,10 @@ void AlphaCoxAudioProcessorEditor::timerCallback()
 
     grMeter.setGainReduction (gr);
     meters.setLevels (inL, inR, gr, outL, outR);
-    transfer.setInputLevel (Decibels::gainToDecibels (jmax (inL, inR), -100.0f));
-    transfer.repaint();
+    transfer.refresh (Decibels::gainToDecibels (jmax (inL, inR), -100.0f));
     terminal.tick();
 
-    if (tickCount % 6 == 0)
+    if (tickCount % 3 == 0)
     {
         scCurve.refreshIfChanged();
 

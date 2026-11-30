@@ -117,6 +117,57 @@ private:
 };
 
 //==============================================================================
+/** Character saturation (Warm / Punch). Kept separate so it can also run at the
+    oversampled rate while the gain computer runs at the base rate. */
+class Saturator
+{
+public:
+    void prepare (double sampleRate) noexcept
+    {
+        dcCoef = (float) std::exp (-2.0 * 3.14159265358979323846 * 8.0 / sampleRate);
+        reset();
+    }
+
+    void reset() noexcept
+    {
+        for (int c = 0; c < 2; ++c) dc[c] = dcIn[c] = 0.0f;
+    }
+
+    static bool isActive (Character ch, float drive) noexcept
+    {
+        return ch != Character::Off && drive > 0.0001f;
+    }
+
+    inline float process (float x, int c, Character ch, float drive) noexcept
+    {
+        const float d = 1.0f + 5.0f * drive;
+
+        if (ch == Character::Warm)
+        {
+            const float xa = x + 0.18f * drive * x * x;
+            const float y = std::tanh (d * xa) / d;
+            // DC blocker (asymmetry -> DC offset)
+            const float out = y - dcIn[c] + dcCoef * dc[c];
+            dcIn[c] = y;
+            dc[c] = out;
+            return out;
+        }
+
+        // Punch: cubic soft clip
+        const float v = d * x;
+        float y;
+        if (v > 1.0f)       y = 2.0f / 3.0f;
+        else if (v < -1.0f) y = -2.0f / 3.0f;
+        else                y = v - v * v * v / 3.0f;
+        return y / d;
+    }
+
+private:
+    float dcCoef = 0.999f;
+    float dc[2] {}, dcIn[2] {};
+};
+
+//==============================================================================
 class CompressorEngine
 {
 public:
@@ -166,6 +217,15 @@ public:
         updateCoefficients();
     }
 
+    static bool sameSettings (const CompressorSettings& a, const CompressorSettings& b) noexcept
+    {
+        return a.thresholdDb == b.thresholdDb && a.ratio == b.ratio && a.kneeDb == b.kneeDb && a.rangeDb == b.rangeDb
+            && a.attackMs == b.attackMs && a.releaseMs == b.releaseMs && a.holdMs == b.holdMs
+            && a.autoRelease == b.autoRelease && a.style == b.style && a.character == b.character && a.drive == b.drive
+            && a.stereoLink == b.stereoLink && a.scHighpassHz == b.scHighpassHz && a.scLowpassHz == b.scLowpassHz
+            && a.scBellHz == b.scBellHz && a.scBellGainDb == b.scBellGainDb && a.scListen == b.scListen;
+    }
+
     void setLookaheadSamples (int n) noexcept
     {
         const int maxN = delay[0].empty() ? 0 : (int) delay[0].size() - 1;
@@ -179,24 +239,33 @@ public:
         for (int c = 0; c < maxChannels; ++c)
         {
             std::fill (delay[(size_t) c].begin(), delay[(size_t) c].end(), 0.0f);
-            gr[c] = 0.0f; avgGr[c] = 0.0f; ms[c] = 0.0f; hold[c] = 0; dc[c] = 0.0f; dcIn[c] = 0.0f;
+            gr[c] = 0.0f; avgGr[c] = 0.0f; ms[c] = 0.0f; hold[c] = 0;
             hp[c].reset(); lp[c].reset(); bell[c].reset();
         }
+        saturator.reset();
         writePos = 0;
     }
 
     void setSettings (const CompressorSettings& s) noexcept
     {
+        if (hasSettings && sameSettings (s, set))
+            return;
         set = s;
+        hasSettings = true;
         updateCoefficients();
     }
 
     const CompressorSettings& getSettings() const noexcept { return set; }
 
     /** main: audio to compress (in place). sc: detection signal (filtered in place).
-        grOut (optional): per-sample gain reduction (minimum across channels, dB <= 0). */
-    void process (float* const* main, float* const* sc, int numChannels, int numSamples, float* grOut) noexcept
+        grOut (optional): per-sample gain reduction (minimum across channels, dB <= 0).
+        gainOut (optional): if given, the linear gain per channel is written there and main only
+        receives the lookahead-delayed audio (gain and saturation are then applied by the caller,
+        e.g. at the oversampled rate). */
+    void process (float* const* main, float* const* sc, int numChannels, int numSamples, float* grOut,
+                  float* const* gainOut = nullptr) noexcept
     {
+        const bool saturate = gainOut == nullptr && Saturator::isActive (set.character, set.drive);
         numChannels = std::clamp (numChannels, 1, maxChannels);
         const int bufSize = (int) delay[0].size();
 
@@ -313,11 +382,23 @@ public:
                 if (set.scListen)
                 {
                     main[c][i] = sc[c][i];
+                    if (gainOut != nullptr)
+                        gainOut[c][i] = 1.0f;
                     continue;
                 }
 
-                float y = x * dbToGain (gr[c]);
-                y = saturate (y, c);
+                const float gain = dbToGain (gr[c]);
+
+                if (gainOut != nullptr)
+                {
+                    gainOut[c][i] = gain;
+                    main[c][i] = x;
+                    continue;
+                }
+
+                float y = x * gain;
+                if (saturate)
+                    y = saturator.process (y, c, set.character, set.drive);
                 main[c][i] = y;
             }
 
@@ -335,33 +416,6 @@ private:
     {
         const double samples = std::max (0.001, (double) timeMs) * 0.001 * fs;
         return (float) std::exp (-1.0 / samples);
-    }
-
-    inline float saturate (float x, int c) noexcept
-    {
-        if (set.character == Character::Off || set.drive <= 0.0001f)
-            return x;
-
-        const float d = 1.0f + 5.0f * set.drive;
-
-        if (set.character == Character::Warm)
-        {
-            const float xa = x + 0.18f * set.drive * x * x;
-            float y = std::tanh (d * xa) / d;
-            // DC blocker (asymmetry -> DC offset)
-            const float out = y - dcIn[c] + dcCoef * dc[c];
-            dcIn[c] = y;
-            dc[c] = out;
-            return out;
-        }
-
-        // Punch: cubic soft clip
-        const float v = d * x;
-        float y;
-        if (v > 1.0f)       y = 2.0f / 3.0f;
-        else if (v < -1.0f) y = -2.0f / 3.0f;
-        else                y = v - v * v * v / 3.0f;
-        return y / d;
     }
 
     void updateCoefficients() noexcept
@@ -395,7 +449,7 @@ private:
         avgCoef     = msToCoef (400.0f);
         holdSamples = (int) std::round (set.holdMs * 0.001 * fs);
         linearReleaseStep = (float) (30.0 / std::max (1.0, rel * 0.001 * fs)); // 30 dB per "release" time
-        dcCoef = (float) std::exp (-2.0 * 3.14159265358979323846 * 8.0 / fs);
+        saturator.prepare (fs);
 
         bellActive = std::abs (set.scBellGainDb) > 0.01f;
         for (int c = 0; c < maxChannels; ++c)
@@ -412,12 +466,13 @@ private:
     static constexpr float feedbackAmount = 0.4f;
     float ffSlope = -0.75f, fbSlope = -0.75f;
     float knee = 6.0f, attackCoef = 0.0f, releaseCoef = 0.0f, rmsCoef = 0.0f, avgCoef = 0.0f;
-    float releaseMsEff = 100.0f, linearReleaseStep = 0.0f, dcCoef = 0.999f;
+    float releaseMsEff = 100.0f, linearReleaseStep = 0.0f;
     int holdSamples = 0, lookahead = 0, writePos = 0;
-    bool bellActive = false;
+    bool bellActive = false, hasSettings = false;
 
     std::array<std::vector<float>, maxChannels> delay;
-    float gr[maxChannels] {}, avgGr[maxChannels] {}, ms[maxChannels] {}, dc[maxChannels] {}, dcIn[maxChannels] {};
+    float gr[maxChannels] {}, avgGr[maxChannels] {}, ms[maxChannels] {};
+    Saturator saturator;
     int hold[maxChannels] {};
     SvfFilter hp[maxChannels], lp[maxChannels], bell[maxChannels];
 };

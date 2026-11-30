@@ -86,9 +86,13 @@ private:
     } p {};
 
     alphacox::CompressorEngine engine;
-    std::unique_ptr<juce::dsp::Oversampling<float>> osMain[3], osSc[3];
+    std::unique_ptr<juce::dsp::Oversampling<float>> osMain[3];
+    alphacox::Saturator osSaturator;
 
-    juce::AudioBuffer<float> scBuffer, dryBuffer, grBuffer, dryDelay;
+    juce::AudioBuffer<float> scBuffer, dryBuffer, grBuffer, dryDelay, gainBuffer, gainDelay;
+    static constexpr int gainDelayLength = 256;
+    int gainDelayPos = 0, gainDelaySamples = 0;
+    float prevGain[2] { 1.0f, 1.0f };
     int dryWritePos = 0;
 
     double baseRate = 44100.0;
