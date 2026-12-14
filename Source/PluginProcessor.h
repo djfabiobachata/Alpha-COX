@@ -18,6 +18,10 @@ struct HistoryFrame
 class AlphaCoxAudioProcessor final : public juce::AudioProcessor
 {
 public:
+   #if ALPHA_TEST_BUILD
+    /** Tests only: puts a NaN straight into the detector, as a numerical accident would. */
+    void debugPoisonDspState() noexcept { engine.debugPoison(); }
+   #endif
     AlphaCoxAudioProcessor();
     ~AlphaCoxAudioProcessor() override = default;
 
@@ -74,6 +78,8 @@ private:
     void updateLatency (bool force);
     void pushHistory (float inPk, float outPk, float gr);
     void delayOnly (juce::AudioBuffer<float>& buffer, int start, int num);
+    /** Clears every DSP state after a NaN / Inf (real-time safe). */
+    void resetDspState() noexcept;
 
     alphacox::BoolParam* bypassParam = nullptr;
 

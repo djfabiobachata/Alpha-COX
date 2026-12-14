@@ -6,6 +6,8 @@
   ==============================================================================
 */
 #pragma once
+#include <cmath>
+#include <limits>
 
 #include <algorithm>
 #include <array>
@@ -69,6 +71,10 @@ struct CompressorSettings
 struct SvfFilter
 {
     void reset() noexcept { ic1 = ic2 = 0.0f; }
+    bool isFinite() const noexcept { return std::isfinite (ic1) && std::isfinite (ic2); }
+   #if ALPHA_TEST_BUILD
+    void debugPoison() noexcept { ic1 = ic2 = std::numeric_limits<float>::quiet_NaN(); }
+   #endif
 
     void setLowpass (double fs, double f, double q) noexcept
     {
@@ -245,6 +251,25 @@ public:
         saturator.reset();
         writePos = 0;
     }
+
+    /** False when a NaN / Inf got into the detector. The gain computer turns a NaN gain into
+        "no reduction", so the compressor would silently stop working: the caller resets it. */
+    bool isHealthy() const noexcept
+    {
+        for (int c = 0; c < maxChannels; ++c)
+            if (! std::isfinite (gr[c]) || ! std::isfinite (avgGr[c]) || ! std::isfinite (ms[c])
+                || ! hp[c].isFinite() || ! lp[c].isFinite() || ! bell[c].isFinite())
+                return false;
+        return true;
+    }
+
+   #if ALPHA_TEST_BUILD
+    /** Tests only: a NaN in the detector, as a numerical accident would leave. */
+    void debugPoison() noexcept
+    {
+        for (int c = 0; c < maxChannels; ++c) { hp[c].debugPoison(); ms[c] = std::numeric_limits<float>::quiet_NaN(); }
+    }
+   #endif
 
     void setSettings (const CompressorSettings& s) noexcept
     {

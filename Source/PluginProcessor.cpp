@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "AlphaSafety.h"
 #include "PluginEditor.h"
 #include "Presets.h"
 
@@ -194,6 +195,10 @@ void AlphaCoxAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     for (int ch = getMainBusNumInputChannels(); ch < getMainBusNumOutputChannels(); ++ch)
         buffer.clear (ch, 0, numSamples);
 
+    // hosts and other plug-ins can send NaN / Inf / absurd values (main input and sidechain)
+    alpha_safety::sanitizeInput (buffer.getArrayOfWritePointers(),
+                                 juce::jmin (getTotalNumInputChannels(), buffer.getNumChannels()), numSamples);
+
     updateLatency (false);
 
     if (bypassParam != nullptr && bypassParam->get())
@@ -204,6 +209,29 @@ void AlphaCoxAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
 
     for (int start = 0; start < numSamples; start += maxBlock)
         processChunk (buffer, start, juce::jmin (maxBlock, numSamples - start));
+
+    // self-healing: a NaN in the detector / oversampler / saturator state would feed itself
+    // forever (silence, or a compressor that silently stops compressing) until re-insertion
+    const int outCh = juce::jmin (getMainBusNumOutputChannels(), buffer.getNumChannels());
+    if (! engine.isHealthy() || ! alpha_safety::isClean (buffer.getArrayOfReadPointers(), outCh, numSamples))
+    {
+        for (int ch = 0; ch < outCh; ++ch)
+            buffer.clear (ch, 0, numSamples);
+        resetDspState();
+    }
+}
+
+void AlphaCoxAudioProcessor::resetDspState() noexcept
+{
+    engine.reset();
+    for (auto& os : osMain)
+        if (os != nullptr)
+            os->reset();
+    osSaturator.reset();
+    dryDelay.clear();
+    gainDelay.clear();
+    for (auto& g : prevGain)
+        g = 1.0f;
 }
 
 void AlphaCoxAudioProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)

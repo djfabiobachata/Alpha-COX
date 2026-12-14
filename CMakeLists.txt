@@ -84,4 +84,20 @@ if(ALPHA_COX_BUILD_TESTS)
     add_executable(AlphaCOXTests tests/DspTests.cpp)
     target_include_directories(AlphaCOXTests PRIVATE Source)
     add_test(NAME AlphaCOXDspTests COMMAND AlphaCOXTests)
+
+    # Full plug-in: must recover from NaN / Inf instead of staying silent
+    juce_add_console_app(AlphaCOXProcessorTests PRODUCT_NAME "AlphaCOXProcessorTests")
+    target_sources(AlphaCOXProcessorTests PRIVATE
+        tests/ProcessorSafetyTest.cpp
+        Source/PluginProcessor.cpp
+        Source/PluginEditor.cpp
+        Source/gui/AlphaLookAndFeel.cpp
+        Source/gui/Widgets.cpp)
+    target_include_directories(AlphaCOXProcessorTests PRIVATE Source tests)
+    target_compile_definitions(AlphaCOXProcessorTests PRIVATE
+        JucePlugin_Name="Alpha COX" JucePlugin_VersionString="test" ALPHA_TEST_BUILD=1
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_REPORT_APP_USAGE=0)
+    target_link_libraries(AlphaCOXProcessorTests PRIVATE
+        juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
+    add_test(NAME AlphaCOXProcessorSafety COMMAND AlphaCOXProcessorTests)
 endif()
